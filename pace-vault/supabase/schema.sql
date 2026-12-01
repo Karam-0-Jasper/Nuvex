@@ -44,7 +44,7 @@ create table public.submissions (
 create index submissions_owner_date on public.submissions (owner_id, work_date desc);
 create index submissions_date on public.submissions (work_date desc);
 
--- ---------- Files attached to a report (the bytes live in Cloudflare R2) ----------
+-- ---------- Files attached to a report (the bytes live in Backblaze B2 storage) ----------
 create table public.submission_files (
   id            uuid primary key default gen_random_uuid(),
   submission_id uuid not null references public.submissions on delete cascade,

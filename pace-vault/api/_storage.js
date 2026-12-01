@@ -1,33 +1,40 @@
-// Cloudflare R2 helpers (R2 speaks the same language as Amazon S3).
+// File storage helpers. Works with any S3-compatible storage: Backblaze B2 (current) or Cloudflare R2.
 // Files starting with "_" in api/ are not public routes on Vercel; this is shared code for files.js.
-// Needs R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET. R2_ENDPOINT is only for local testing.
+//
+// Settings (Vercel environment variables):
+//   STORAGE_ENDPOINT  Backblaze: the bucket's "S3 Endpoint" with https://, e.g. https://s3.eu-central-003.backblazeb2.com
+//                     Cloudflare R2: https://<account id>.r2.cloudflarestorage.com
+//   STORAGE_BUCKET    bucket name
+//   STORAGE_KEY_ID    key ID       (Backblaze "keyID", R2 "Access Key ID")
+//   STORAGE_SECRET    secret key   (Backblaze "applicationKey", R2 "Secret Access Key"). Server only, never in code.
+//   STORAGE_REGION    optional; worked out from a Backblaze endpoint, "auto" for R2
 import { AwsClient } from "aws4fetch";
+
+const env = process.env;
+const ENDPOINT = (env.STORAGE_ENDPOINT || "").replace(/\/$/, "");
+const BUCKET = env.STORAGE_BUCKET;
+const KEY_ID = env.STORAGE_KEY_ID;
+const SECRET = env.STORAGE_SECRET;
+const REGION = env.STORAGE_REGION || ENDPOINT.match(/s3\.([a-z0-9-]+)\.backblazeb2\.com/)?.[1] || "auto";
 
 const MiB = 1024 * 1024;
 export const MIN_PART = 8 * MiB; // small enough that a dropped connection on phone data only loses a few MB
-const MAX_PARTS = 9000; // R2/S3 allow 10,000; keep headroom
-export const MAX_FILE = Number(process.env.MAX_FILE_GB || 100) * 1024 * MiB;
+const MAX_PARTS = 9000; // S3-style storage allows 10,000; keep headroom
+export const MAX_FILE = Number(env.MAX_FILE_GB || 100) * 1024 * MiB;
 const URL_TTL = 3600; // signed links work for 1 hour
 
-export function r2Configured() {
-  return Boolean(process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY && process.env.R2_BUCKET &&
-    (process.env.R2_ACCOUNT_ID || process.env.R2_ENDPOINT));
+export function storageConfigured() {
+  return Boolean(ENDPOINT && BUCKET && KEY_ID && SECRET);
 }
 
 let client;
 function aws() {
-  client ||= new AwsClient({
-    accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-    service: "s3",
-    region: "auto",
-  });
+  client ||= new AwsClient({ accessKeyId: KEY_ID, secretAccessKey: SECRET, service: "s3", region: REGION });
   return client;
 }
 
 function objectUrl(key) {
-  const base = process.env.R2_ENDPOINT || `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
-  return new URL(`${base.replace(/\/$/, "")}/${process.env.R2_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`);
+  return new URL(`${ENDPOINT}/${BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`);
 }
 
 /** Larger files get larger parts so they never exceed the part limit. */

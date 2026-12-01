@@ -2,14 +2,14 @@
 // POST /api/files { action, ... } with header "Authorization: Bearer <Supabase access token>".
 //
 // The browser never gets the storage password. It asks this route for short-lived signed links and sends
-// file chunks straight to Cloudflare R2, so big videos don't pass through Vercel (which caps request size).
+// file chunks straight to the storage (Backblaze B2), so big videos don't pass through Vercel (which caps request size).
 // Who-may-see-what is checked by querying Supabase AS THE USER, so the database privacy rules apply here too.
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import {
-  r2Configured, partSizeFor, MAX_FILE, createUpload, signPart, listParts, completeUpload, abortUpload,
+  storageConfigured, partSizeFor, MAX_FILE, createUpload, signPart, listParts, completeUpload, abortUpload,
   deleteObject, signDownload,
-} from "./_r2.js";
+} from "./_storage.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
@@ -144,7 +144,7 @@ const actions = {
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return res.status(503).json({ error: "Database is not configured." });
-  if (!r2Configured()) return res.status(503).json({ error: "File storage is not configured yet." });
+  if (!storageConfigured()) return res.status(503).json({ error: "File storage is not configured yet." });
   let body;
   try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; }
   catch { return res.status(400).json({ error: "Invalid JSON" }); }

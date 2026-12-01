@@ -5,7 +5,7 @@ Private work log and file archive for **Pace Kreatyv**. Each team member reports
 ## What's in phase 1
 
 - **Report work:** type of work, title, client, date, notes, optional link, and any number of files.
-- **Big files on weak data:** files go up in 8 MB chunks straight to Cloudflare R2. A dropped connection only retries that chunk. If the app is closed, picking the same file again continues from where it stopped. The screen stays awake while uploading.
+- **Big files on weak data:** files go up in 8 MB chunks straight to Backblaze B2 storage. A dropped connection only retries that chunk. If the app is closed, picking the same file again continues from where it stopped. The screen stays awake while uploading.
 - **Previews:** a small thumbnail is made on the phone, so nobody downloads a 2 GB video just to see what it is. Videos can be played (streamed) without downloading the whole file.
 - **My work:** your own reports, newest first.
 - **Team** (Jac, and anyone Jac gives access to): one week at a time. Who logged what, totals, and who hasn't logged anything yet.
@@ -30,14 +30,24 @@ The privacy rules are enforced by the database itself (`supabase/schema.sql`), n
 
 > Free Supabase projects pause after about a week with no activity. A team using it daily won't hit this.
 
-### 2. Cloudflare R2 (file storage)
-1. Cloudflare dashboard → R2 → create a bucket named `pace-vault` (needs a card on file; about $0.015 per GB per month, no download fees, first 10 GB free; check current prices on Cloudflare's R2 pricing page).
-2. Bucket → Settings → **CORS policy**, paste (with your real app address):
-   ```json
-   [{ "AllowedOrigins": ["https://pace-vault.vercel.app"], "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3600 }]
-   ```
-3. R2 → **Manage API tokens** → create a token with *Object Read & Write* on this bucket only. Copy the Access Key ID, Secret Access Key and your Account ID.
-4. Bucket → Settings → **Object lifecycle rules:** make sure there is a rule to abort incomplete multipart uploads after 7 days (cleans up abandoned uploads).
+### 2. Backblaze B2 (file storage)
+Free for the first 10 GB with no card. Without a card, downloads are capped daily (about 1 GB a day at the time of writing; check Backblaze's pricing page). Add a card later to lift the caps; storage beyond 10 GB costs about $6 per TB per month.
+1. backblaze.com → sign up for **B2 Cloud Storage**. Pick the **EU Central** region (closest to Liberia) if asked.
+2. **Buckets → Create a Bucket.** Names are global across all Backblaze users, so use something like `pace-vault-pk`. Files in bucket: **Private**.
+3. Note the bucket's **Endpoint** (like `s3.eu-central-003.backblazeb2.com`).
+4. **Application Keys → Add a New Application Key:** access to this bucket only, type **Read and Write**. Copy the **keyID** and **applicationKey** (shown once).
+5. Two bucket settings that the Backblaze website can't make, so they're set through Backblaze's API (Claude did this for the live app):
+   - **CORS**, so phones can upload straight to the bucket:
+     ```json
+     [{ "corsRuleName": "pace-vault-app", "allowedOrigins": ["https://YOUR-APP.vercel.app"],
+        "allowedOperations": ["s3_put", "s3_get", "s3_head"], "allowedHeaders": ["*"],
+        "exposeHeaders": ["ETag"], "maxAgeSeconds": 3600 }]
+     ```
+   - **Lifecycle**: keep only the last version of each file (Backblaze otherwise keeps deleted files, and bills for them) and cancel unfinished uploads after 7 days:
+     ```json
+     [{ "fileNamePrefix": "", "daysFromHidingToDeleting": 1, "daysFromUploadingToHiding": null,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": 7 }]
+     ```
 
 ### 3. Vercel
 New project from this repo, **Root Directory = `pace-vault`**. Environment variables (see `.env.example`):
@@ -46,10 +56,10 @@ New project from this repo, **Root Directory = `pace-vault`**. Environment varia
 |---|---|
 | `VITE_SUPABASE_URL` | Supabase Project URL |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon key |
-| `R2_ACCOUNT_ID` | Cloudflare account ID |
-| `R2_ACCESS_KEY_ID` | R2 token access key |
-| `R2_SECRET_ACCESS_KEY` | R2 token secret (server only, never in code) |
-| `R2_BUCKET` | `pace-vault` |
+| `STORAGE_ENDPOINT` | `https://` + the bucket's Endpoint |
+| `STORAGE_BUCKET` | the bucket name |
+| `STORAGE_KEY_ID` | Backblaze keyID |
+| `STORAGE_SECRET` | Backblaze applicationKey (server only, never in code) |
 
 ### 4. Add the team
 Jac signs up with his email, confirms it, signs in, opens **Team list**, taps each name and types their email. Each person then opens the app, taps *First time? Create account*, and uses that exact email.
@@ -58,11 +68,11 @@ Jac signs up with his email, confirms it, signs in, opens **Team list**, taps ea
 ```
 cd pace-vault && npm install && npm run dev
 ```
-Put the two `VITE_` values in `pace-vault/.env`. The upload route (`api/files.js`) runs on Vercel. To test uploads locally use `vercel dev` with the R2 variables set.
+Put the two `VITE_` values in `pace-vault/.env`. The upload route (`api/files.js`) runs on Vercel. To test uploads locally use `vercel dev` with the STORAGE variables set.
 
 ## How it fits together
 - `src/`: the React app. `uploader.js` is the resumable upload engine. `thumbs.js` makes previews.
-- `api/files.js`: the only server code. It checks who you are with Supabase, then hands out 1-hour signed links for R2. The R2 secret never reaches the phone. File bytes go phone → R2 directly, never through Vercel.
+- `api/files.js`: the only server code. It checks who you are with Supabase, then hands out 1-hour signed links for the storage. The storage secret never reaches the phone. File bytes go phone → Backblaze directly, never through Vercel.
 - `supabase/schema.sql`: tables and privacy rules.
 
 ## Coming next

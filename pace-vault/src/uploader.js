@@ -1,5 +1,5 @@
 // Resumable uploads for big files on weak connections.
-// A file is cut into chunks (8 MB or more). Each chunk goes straight to Cloudflare R2 using a signed link.
+// A file is cut into chunks (8 MB or more). Each chunk goes straight to the storage (Backblaze B2) using a signed link.
 // If a chunk fails, only that chunk is retried. If the app closes, the server remembers which chunks arrived,
 // so picking the same file again continues from there instead of starting over.
 import { useSyncExternalStore } from "react";
