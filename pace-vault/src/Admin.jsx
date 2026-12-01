@@ -93,7 +93,7 @@ export default function Admin({ me, members, grants, reload }) {
       </ul>
 
       <h2>Review access</h2>
-      <p className="muted small">By default each person sees only their own work. Give someone access to review one person, or everyone.</p>
+      <p className="muted small">By default each person sees only their own work. Give someone access to review one person, or everyone. Whoever can review everyone can also make the monthly report.</p>
       <form className="card stack" onSubmit={grant}>
         <label>Who can review
           <select required value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
@@ -103,7 +103,7 @@ export default function Admin({ me, members, grants, reload }) {
         </label>
         <label>Whose work
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="all">Everyone on the team</option>
+            <option value="all">Everyone on the team (can also make monthly reports)</option>
             {signedUp.filter((m) => m.user_id !== reviewer).map((m) => <option key={m.user_id} value={m.user_id}>{m.full_name}</option>)}
           </select>
         </label>

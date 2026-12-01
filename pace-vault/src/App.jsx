@@ -8,6 +8,7 @@ import Submit from "./Submit.jsx";
 import Reports from "./Reports.jsx";
 import Team from "./Team.jsx";
 import Admin from "./Admin.jsx";
+import Monthly from "./Monthly.jsx";
 
 const PAGE = 20;
 
@@ -128,10 +129,12 @@ export default function App() {
   }
 
   const canReview = member.is_boss || grants.some((g) => g.reviewer_id === userId);
+  const reviewsEveryone = member.is_boss || grants.some((g) => g.reviewer_id === userId && g.owner_id === null);
   const tabs = [
     { id: "mine", label: "My work", icon: "🗂️" },
     { id: "submit", label: "Report work", icon: "＋" },
     canReview && { id: "team", label: "Team", icon: "👥" },
+    canReview && { id: "monthly", label: "Monthly", icon: "📊" },
     member.is_boss && { id: "admin", label: "Team list", icon: "⚙️" },
   ].filter(Boolean);
   const current = tabs.some((t) => t.id === tab) ? tab : "mine";
@@ -158,6 +161,7 @@ export default function App() {
           }} />
         )}
         {current === "team" && <Team me={userId} isBoss={member.is_boss} members={members} grants={grants} refreshKey={refreshKey} />}
+        {current === "monthly" && <Monthly members={members} everyone={reviewsEveryone} />}
         {current === "admin" && <Admin me={userId} members={members} grants={grants} reload={loadTeam} />}
       </main>
       {toast && <div className="toast" role="status">{toast}</div>}
