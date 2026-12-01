@@ -138,6 +138,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <div className="sticky">
       <header className="top">
         <div>
           <strong>{APP_NAME}</strong>
@@ -146,6 +147,7 @@ export default function App() {
         <button className="link small" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </header>
       <UploadTray />
+      </div>
       <main className="content">
         {current === "mine" && <MyWork me={userId} refreshKey={refreshKey} onChanged={() => setRefreshKey((k) => k + 1)} />}
         {current === "submit" && (

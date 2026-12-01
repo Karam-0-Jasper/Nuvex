@@ -81,8 +81,9 @@ button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outl
 
 /* shell */
 .app { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+.sticky { position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .top {
-  position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center;
   padding: 12px 16px; background: rgba(14, 14, 16, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
 }
 .content { padding: 16px; }
@@ -102,7 +103,7 @@ button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outl
 }
 
 /* uploads */
-.tray { position: sticky; top: 58px; z-index: 4; padding: 8px 16px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow: auto; }
+.tray { padding: 8px 16px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow: auto; }
 .job { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
 .job.error { border-color: var(--bad); }
 .job.waiting { border-color: var(--warn); }
