@@ -5,32 +5,17 @@
 // file chunks straight to Cloudflare R2, so big videos don't pass through Vercel (which caps request size).
 // Who-may-see-what is checked by querying Supabase AS THE USER, so the database privacy rules apply here too.
 import { randomUUID } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { signIn, fail, supabaseConfigured, readBody } from "./_auth.js";
 import {
   r2Configured, partSizeFor, MAX_FILE, createUpload, signPart, listParts, completeUpload, abortUpload,
   deleteObject, signDownload,
 } from "./_r2.js";
 
-const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const fail = (status, message) => Object.assign(new Error(message), { status });
 
 function safeName(name) {
   const cleaned = String(name || "file").normalize("NFKD").replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_");
   return cleaned.slice(-120) || "file";
-}
-
-async function signIn(req) {
-  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  if (!token) throw fail(401, "Please sign in again.");
-  const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data, error } = await db.auth.getUser(token);
-  if (error || !data?.user) throw fail(401, "Please sign in again.");
-  return { db, user: data.user };
 }
 
 /** A file row the user may see (RLS decides). With mine=true it must also be the user's own. */
@@ -143,10 +128,10 @@ const actions = {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return res.status(503).json({ error: "Database is not configured." });
+  if (!supabaseConfigured()) return res.status(503).json({ error: "Database is not configured." });
   if (!r2Configured()) return res.status(503).json({ error: "File storage is not configured yet." });
   let body;
-  try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; }
+  try { body = readBody(req); }
   catch { return res.status(400).json({ error: "Invalid JSON" }); }
   const run = Object.hasOwn(actions, body.action) ? actions[body.action] : null;
   if (!run) return res.status(400).json({ error: "Unknown action" });

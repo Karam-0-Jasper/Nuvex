@@ -6,7 +6,14 @@ export const SUPABASE = {
 };
 
 export const COMPANY = "Pace Kreatyv";
-export const APP_NAME = "Pace Vault";
+export const APP_NAME = "Pace Kreatyv";
+export const TAGLINE = "The Kreatyv Advantage";
+
+// Public half of the phone-notification key pair (the private half lives in Supabase Vault).
+export const VAPID_PUBLIC_KEY = "BN1YL7ft4RlQBdpr-XdnFTOkfRR2E3KSICeqG8LlW6vHt7Wv8atJmtqcraeLsp2PAHINHycD4i2Y756aUDLj4C4";
+
+// Projects due further out than this need a written reason (the database enforces the same rule).
+export const REASON_AFTER_DAYS = 3;
 
 export const WORK_TYPES = [
   { id: "photo", label: "Photo shoot", icon: "📷" },

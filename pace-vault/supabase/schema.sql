@@ -160,6 +160,72 @@ revoke all on public.members, public.review_grants, public.submissions, public.s
 revoke execute on all functions in schema private from public, anon, authenticated;
 grant  execute on function private.is_active_member(), private.is_boss(), private.can_view(uuid) to authenticated;
 
+-- ---------- Deadlines: work still in progress, with a due date ----------
+alter table public.submissions
+  add column status text not null default 'done' check (status in ('done','in_progress')),
+  add column due_date date,
+  add column delay_reason text not null default '' check (length(delay_reason) <= 1000),
+  add column submitted_at timestamptz;
+alter table public.submissions
+  add constraint in_progress_needs_due_date check (status <> 'in_progress' or due_date is not null);
+create index submissions_open on public.submissions (due_date) where status = 'in_progress';
+
+-- A due date more than 3 days away needs a real reason, and finishing a project stamps the date.
+-- Enforced here so the app can't be bypassed.
+create function private.check_deadline() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.status = 'in_progress' and new.due_date > current_date + 3
+     and (tg_op = 'INSERT' or new.due_date is distinct from old.due_date or old.status <> 'in_progress')
+     and length(trim(new.delay_reason)) < 10 then
+    raise exception 'PACE_REASON_REQUIRED: a due date more than 3 days away needs a reason (at least 10 characters)';
+  end if;
+  if tg_op = 'UPDATE' and old.status = 'done' and new.status = 'in_progress' then
+    raise exception 'PACE_ALREADY_SUBMITTED: submitted work cannot be reopened';
+  end if;
+  if new.status = 'done' and (tg_op = 'INSERT' or old.status <> 'done') then
+    new.submitted_at := now();
+    if tg_op = 'UPDATE' then new.work_date := current_date; end if;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function private.check_deadline() from public, anon, authenticated;
+create trigger pace_check_deadline before insert or update on public.submissions
+  for each row execute function private.check_deadline();
+
+grant update (status, due_date, delay_reason) on public.submissions to authenticated;
+
+-- ---------- Phone notifications: one row per phone that turned on reminders ----------
+create table public.push_subscriptions (
+  endpoint   text primary key check (endpoint like 'https://%' and length(endpoint) < 1000),
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  p256dh     text not null check (length(p256dh) < 200),
+  auth       text not null check (length(auth) < 100),
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+create policy push_read   on public.push_subscriptions for select to authenticated using (user_id = auth.uid());
+create policy push_insert on public.push_subscriptions for insert to authenticated with check (user_id = auth.uid() and private.is_active_member());
+create policy push_delete on public.push_subscriptions for delete to authenticated using (user_id = auth.uid());
+revoke all on public.push_subscriptions from anon;
+
+-- ---------- Daily phone reminders (08:00 Monrovia time) ----------
+-- The edge function code is in supabase/functions/pace-reminders/index.ts (deploy with verify_jwt off;
+-- it checks its own secret). Three secrets live in Supabase Vault, created once with
+--   select vault.create_secret('<value>', '<name>');
+-- for pace_vapid_public, pace_vapid_private (a web-push key pair) and pace_cron_secret (any long random string).
+-- The public key also goes in src/config.js (VAPID_PUBLIC_KEY).
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+-- select cron.schedule('pace-daily-reminders', '0 8 * * *', $job$
+--   select net.http_post(
+--     url := 'https://<project-ref>.supabase.co/functions/v1/pace-reminders',
+--     headers := jsonb_build_object('Content-Type', 'application/json',
+--       'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'pace_cron_secret')),
+--     body := '{}'::jsonb);
+-- $job$);
+
 -- ---------- First boss ----------
 -- Replace with Jac's real email, then run this line once. Everyone else is added from the app's Team list screen.
 -- insert into public.members (email, full_name, title, is_boss) values ('jac@example.com', 'Abubakar Jalloh (Jac)', 'CEO, Head of Every Department', true);

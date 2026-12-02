@@ -35,3 +35,19 @@ export function dayLabel(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
+
+/** Whole days from today (local) to an ISO date: 0 = today, 1 = tomorrow, -2 = two days ago. */
+export function daysFromToday(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const t = new Date();
+  return Math.round((new Date(y, m - 1, d) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 86400000);
+}
+
+/** "Due today", "Due tomorrow", "Due in 4 days", "Overdue by 2 days". */
+export function dueLabel(iso) {
+  const n = daysFromToday(iso);
+  if (n < 0) return `Overdue by ${-n} day${n < -1 ? "s" : ""}`;
+  if (n === 0) return "Due today";
+  if (n === 1) return "Due tomorrow";
+  return `Due in ${n} days`;
+}

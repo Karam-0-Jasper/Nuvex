@@ -1,6 +1,16 @@
-# Pace Vault
+# Pace Kreatyv (work app, code name Pace Vault)
 
-Private work log and file archive for **Pace Kreatyv**. Each team member reports what they did (photo shoot, video, edit, flyer, billboard, branding, social media) and attaches the files, at any size. Jac sees everyone's work. Everyone else sees only their own, unless Jac gives them review access.
+**The Kreatyv Advantage.** Private work log, deadlines and file archive for **Pace Kreatyv**. Each team member reports what they did (photo shoot, video, edit, flyer, billboard, branding, social media) and attaches the files, at any size. Jac sees everyone's work. Everyone else sees only their own, unless Jac gives them review access.
+
+## Newer features
+
+- **Home screen:** the PACE KREATYV / The Kreatyv Advantage hero, your week in numbers, the studio assistant's note, deadlines, and the **team wall**. Jac (and anyone he gives review access) taps a person to open their page: projects in progress and everything they've submitted.
+- **Deadlines:** "Still working on it" projects have a due date. A due date **more than 3 days away needs a written reason**, which Jac sees. The database enforces this too. **Mark as submitted** finishes a project; submitted work can't be reopened.
+- **Studio assistant:** a short note on Home about what's due. Claude writes it when `ANTHROPIC_API_KEY` is set in Vercel; otherwise a plain rule-written note. It's asked once a day per phone, so the cost stays at cents.
+- **Phone reminders:** "Turn on" on Home. Every morning at 08:00 (Monrovia), a Supabase job notifies people with work due tomorrow, due today or overdue, and sends Jac an overdue summary. Android works directly; iPhone needs "Add to Home Screen" first.
+- **Themes:** Lights out (pure black) and Dim, switch in the top bar.
+- **Sign-in with email + 4-digit PIN.** Chosen for convenience. A 4-digit PIN is weak (10,000 combinations); Supabase rate-limits sign-in attempts and email confirmation stays on, but there's no per-account lockout on the free plan.
+- **Monthly report** (finished work only), with share, spreadsheet and print.
 
 ## What's in phase 1
 
@@ -50,6 +60,7 @@ New project from this repo, **Root Directory = `pace-vault`**. Environment varia
 | `R2_ACCESS_KEY_ID` | R2 token access key |
 | `R2_SECRET_ACCESS_KEY` | R2 token secret (server only, never in code) |
 | `R2_BUCKET` | `pace-vault` |
+| `ANTHROPIC_API_KEY` | optional: lets Claude write the assistant note (server only) |
 
 ### 4. Add the team
 Jac signs up with his email, confirms it, signs in, opens **Team list**, taps each name and types their email. Each person then opens the app, taps *First time? Create account*, and uses that exact email.
