@@ -6,7 +6,9 @@ import { useUploads, retryJob, dismissJob } from "./uploader.js";
 import Login from "./Login.jsx";
 import Submit from "./Submit.jsx";
 import Reports from "./Reports.jsx";
-import Team from "./Team.jsx";
+import Home from "./Home.jsx";
+import Person from "./Person.jsx";
+import { THEMES, applyTheme, getTheme } from "./theme.js";
 import Admin from "./Admin.jsx";
 import Monthly from "./Monthly.jsx";
 
@@ -63,7 +65,7 @@ function MyWork({ me, refreshKey, onChanged }) {
       <p className="muted small">Private: only you, Jac, and anyone Jac gives review access can see this.</p>
       {error && <p className="error">{error}</p>}
       {!reports && !error && <p className="muted">Loading…</p>}
-      {reports && <Reports reports={reports} me={me} onDeleted={onChanged} empty="Nothing yet. Tap “Report work” to log what you did." />}
+      {reports && <Reports reports={reports} me={me} onDeleted={onChanged} onChanged={onChanged} empty="Nothing yet. Tap “Report work” to log what you did." />}
       {more && <button className="btn ghost" onClick={() => load(reports.length)}>Show older</button>}
     </section>
   );
@@ -75,7 +77,9 @@ export default function App() {
   const [member, setMember] = useState(undefined);
   const [members, setMembers] = useState([]);
   const [grants, setGrants] = useState([]);
-  const [tab, setTab] = useState("mine");
+  const [tab, setTab] = useState("home");
+  const [person, setPerson] = useState(null); // a member whose page is open
+  const [theme, setTheme] = useState(getTheme);
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState("");
   const jobs = useUploads();
@@ -111,6 +115,8 @@ export default function App() {
     if (n !== doneCount.current) { doneCount.current = n; setRefreshKey((k) => k + 1); }
   }, [jobs]);
 
+  useEffect(() => { applyTheme(theme); }, [theme]);
+
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(""), 4000); return () => clearTimeout(t); } }, [toast]);
 
   if (!configured) {
@@ -130,44 +136,63 @@ export default function App() {
 
   const canReview = member.is_boss || grants.some((g) => g.reviewer_id === userId);
   const reviewsEveryone = member.is_boss || grants.some((g) => g.reviewer_id === userId && g.owner_id === null);
+  // mirrors the database rule (private.can_view), so the app only offers what the server will allow
+  const canSee = (id) => id === userId || reviewsEveryone || grants.some((g) => g.reviewer_id === userId && g.owner_id === id);
   const tabs = [
+    { id: "home", label: "Home", icon: "◉" },
     { id: "mine", label: "My work", icon: "🗂️" },
-    { id: "submit", label: "Report work", icon: "＋" },
-    canReview && { id: "team", label: "Team", icon: "👥" },
+    { id: "submit", label: "Report", icon: "＋" },
     canReview && { id: "monthly", label: "Monthly", icon: "📊" },
     member.is_boss && { id: "admin", label: "Team list", icon: "⚙️" },
   ].filter(Boolean);
-  const current = tabs.some((t) => t.id === tab) ? tab : "mine";
+  const current = tabs.some((t) => t.id === tab) ? tab : "home";
+  const go = (id) => { setPerson(null); setTab(id); window.scrollTo(0, 0); };
+  const refresh = () => setRefreshKey((k) => k + 1);
 
   return (
     <div className="app">
       <div className="sticky">
       <header className="top">
-        <div>
+        <button className="brand" onClick={() => go("home")}>
           <strong>{APP_NAME}</strong>
-          <span className="muted small block">{member.full_name} · {member.title}</span>
+          <span className="muted small block">{member.full_name}</span>
+        </button>
+        <div className="row gap">
+          <button className="btn small ghost theme-btn" onClick={() => setTheme(theme === "black" ? "dim" : "black")}
+            aria-label={`Theme: ${THEMES.find((t) => t.id === theme).label}. Tap to switch.`}>
+            {theme === "black" ? "● Lights out" : "◐ Dim"}
+          </button>
+          <button className="link small" onClick={() => supabase.auth.signOut()}>Sign out</button>
         </div>
-        <button className="link small" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </header>
       <UploadTray />
       </div>
       <main className="content">
-        {current === "mine" && <MyWork me={userId} refreshKey={refreshKey} onChanged={() => setRefreshKey((k) => k + 1)} />}
-        {current === "submit" && (
-          <Submit me={userId} onDone={(n) => {
-            setToast(n ? "Report saved. Files are uploading; keep the app open." : "Report saved.");
-            setRefreshKey((k) => k + 1);
-            setTab("mine");
-          }} />
+        {person ? (
+          <Person member={person} me={userId} refreshKey={refreshKey} onBack={() => setPerson(null)} onChanged={refresh} />
+        ) : (
+          <>
+            {current === "home" && (
+              <Home member={member} me={userId} members={members} canSee={canSee} reviewsAny={canReview}
+                refreshKey={refreshKey} onOpenPerson={(m) => { setPerson(m); window.scrollTo(0, 0); }} onReport={() => go("submit")} />
+            )}
+            {current === "mine" && <MyWork me={userId} refreshKey={refreshKey} onChanged={refresh} />}
+            {current === "submit" && (
+              <Submit me={userId} onDone={(n, ongoing) => {
+                setToast(ongoing ? "Project saved. You'll see it on Home until you mark it submitted." : n ? "Report saved. Files are uploading; keep the app open." : "Report saved.");
+                refresh();
+                go(ongoing ? "home" : "mine");
+              }} />
+            )}
+            {current === "monthly" && <Monthly members={members} everyone={reviewsEveryone} />}
+            {current === "admin" && <Admin me={userId} members={members} grants={grants} reload={loadTeam} />}
+          </>
         )}
-        {current === "team" && <Team me={userId} isBoss={member.is_boss} members={members} grants={grants} refreshKey={refreshKey} />}
-        {current === "monthly" && <Monthly members={members} everyone={reviewsEveryone} />}
-        {current === "admin" && <Admin me={userId} members={members} grants={grants} reload={loadTeam} />}
       </main>
       {toast && <div className="toast" role="status">{toast}</div>}
       <nav className="tabs">
         {tabs.map((t) => (
-          <button key={t.id} className={current === t.id ? "on" : ""} aria-current={current === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={current === t.id && !person ? "on" : ""} aria-current={current === t.id && !person ? "page" : undefined} onClick={() => go(t.id)}>
             <span aria-hidden="true">{t.icon}</span>{t.label}
           </button>
         ))}

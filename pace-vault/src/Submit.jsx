@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { supabase } from "./supabase.js";
-import { WORK_TYPES } from "./config.js";
-import { formatBytes, isoDate } from "./util.js";
+import { REASON_AFTER_DAYS, WORK_TYPES } from "./config.js";
+import { addDays, daysFromToday, formatBytes, isoDate } from "./util.js";
 import { startUploads } from "./uploader.js";
 
 const BIG = 500 * 1024 * 1024;
 
 export default function Submit({ me, onDone }) {
+  const [stage, setStage] = useState("done"); // done | in_progress
+  const [due, setDue] = useState(isoDate(addDays(new Date(), 2)));
+  const [reason, setReason] = useState("");
   const [type, setType] = useState("");
   const [title, setTitle] = useState("");
   const [client, setClient] = useState("");
@@ -17,6 +20,8 @@ export default function Submit({ me, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const total = files.reduce((s, f) => s + f.size, 0);
+  const ongoing = stage === "in_progress";
+  const needsReason = ongoing && due && daysFromToday(due) > REASON_AFTER_DAYS;
 
   function addFiles(e) {
     const picked = [...(e.target.files || [])];
@@ -29,20 +34,31 @@ export default function Submit({ me, onDone }) {
     if (!type) return setError("Pick what kind of work this is.");
     const cleanLink = link.trim();
     if (cleanLink && !/^https?:\/\//i.test(cleanLink)) return setError("The link must start with http:// or https://");
-    if (date > isoDate()) return setError("The date can't be in the future.");
+    if (!ongoing && date > isoDate()) return setError("The date can't be in the future.");
+    if (ongoing && (!due || due < isoDate())) return setError("Pick a due date from today onwards.");
+    if (needsReason && reason.trim().length < 10) return setError(`It's due more than ${REASON_AFTER_DAYS} days from now, so write a short reason Jac can read.`);
     setBusy(true);
     setError("");
     const { data, error: err } = await supabase.from("submissions").insert({
-      owner_id: me, work_type: type, title: title.trim(), client: client.trim(), note: note.trim(), link: cleanLink, work_date: date,
+      owner_id: me, work_type: type, title: title.trim(), client: client.trim(), note: note.trim(), link: cleanLink,
+      work_date: ongoing ? isoDate() : date,
+      ...(ongoing ? { status: "in_progress", due_date: due, delay_reason: needsReason ? reason.trim() : "" } : {}),
     }).select("id").single();
-    if (err) { setBusy(false); return setError(err.message); }
+    if (err) {
+      setBusy(false);
+      return setError(/PACE_REASON_REQUIRED/.test(err.message) ? "Due dates more than 3 days away need a reason of at least 10 characters." : err.message);
+    }
     if (files.length) startUploads(data.id, files);
-    onDone(files.length);
+    onDone(files.length, ongoing);
   }
 
   return (
     <form className="stack" onSubmit={submit}>
       <h2>Report work</h2>
+      <div className="segmented" role="radiogroup" aria-label="Is the work finished?">
+        <button type="button" role="radio" aria-checked={!ongoing} className={!ongoing ? "on" : ""} onClick={() => setStage("done")}>Finished</button>
+        <button type="button" role="radio" aria-checked={ongoing} className={ongoing ? "on" : ""} onClick={() => setStage("in_progress")}>Still working on it</button>
+      </div>
       <fieldset className="types">
         <legend>What did you do?</legend>
         {WORK_TYPES.map((t) => (
@@ -58,10 +74,23 @@ export default function Submit({ me, onDone }) {
         <label>Client or project
           <input maxLength={120} value={client} onChange={(e) => setClient(e.target.value)} placeholder="Who is it for?" />
         </label>
-        <label>Date done
-          <input type="date" required max={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
+        {ongoing ? (
+          <label>Due date
+            <input type="date" required min={isoDate()} value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+        ) : (
+          <label>Date done
+            <input type="date" required max={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        )}
       </div>
+      {needsReason && (
+        <label className="reason">
+          <span>Why will it take more than {REASON_AFTER_DAYS} days? <span className="muted">(Jac reads this)</span></span>
+          <textarea rows={2} required minLength={10} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Client sends the last photos on Monday" />
+        </label>
+      )}
       <label><span>Notes <span className="muted">(optional)</span></span>
         <textarea rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What was delivered, anything Jac should know" />
       </label>
@@ -77,7 +106,7 @@ export default function Submit({ me, onDone }) {
             <input type="file" multiple hidden onChange={addFiles} />
           </label>
         </div>
-        {files.length === 0 && <p className="muted small">Photos, videos, designs, any size. Big files upload in pieces and can resume if the connection drops.</p>}
+        {files.length === 0 && <p className="muted small">{ongoing ? "Optional now: you can add files later when you mark it submitted." : "Photos, videos, designs, any size. Big files upload in pieces and can resume if the connection drops."}</p>}
         <ul className="picked">
           {files.map((f) => (
             <li key={f.name + f.size} className="row between">
@@ -94,7 +123,7 @@ export default function Submit({ me, onDone }) {
       </div>
 
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn primary big" disabled={busy}>{busy ? "Saving…" : files.length ? `Submit & upload ${files.length} file${files.length > 1 ? "s" : ""}` : "Submit report"}</button>
+      <button className="btn primary big" disabled={busy}>{busy ? "Saving…" : ongoing ? "Save project & deadline" : files.length ? `Submit & upload ${files.length} file${files.length > 1 ? "s" : ""}` : "Submit report"}</button>
     </form>
   );
 }

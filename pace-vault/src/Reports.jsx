@@ -1,9 +1,9 @@
-// Shows work reports and their files. Used on "My work" and "Team".
+// Shows work reports and their files. Used on "My work", Home and each person's page.
 import { useRef, useState } from "react";
-import { filesApi } from "./supabase.js";
+import { filesApi, supabase } from "./supabase.js";
 import { typeOf } from "./config.js";
-import { formatBytes, dayLabel } from "./util.js";
-import { resumeUpload, useUploads } from "./uploader.js";
+import { formatBytes, dayLabel, daysFromToday, dueLabel } from "./util.js";
+import { resumeUpload, startUploads, useUploads } from "./uploader.js";
 
 function FileRow({ f, mine }) {
   const jobs = useUploads();
@@ -67,12 +67,31 @@ function FileRow({ f, mine }) {
   );
 }
 
-function ReportCard({ r, me, owner, onDeleted }) {
+function ReportCard({ r, me, owner, onDeleted, onChanged }) {
   const t = typeOf(r.work_type);
   const mine = r.owner_id === me;
   const canDelete = mine && Date.now() - new Date(r.created_at).getTime() < 24 * 3600 * 1000;
   const [busy, setBusy] = useState(false);
   const files = [...(r.submission_files || [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const ongoing = r.status === "in_progress";
+  const late = ongoing && daysFromToday(r.due_date) < 0;
+  const picker = useRef(null);
+  const [err, setErr] = useState("");
+
+  async function markSubmitted() {
+    if (!files.length && !r.link && !confirm(`Mark "${r.title}" as submitted with no files or link attached?`)) return;
+    setBusy(true);
+    setErr("");
+    const { error } = await supabase.from("submissions").update({ status: "done" }).eq("id", r.id);
+    setBusy(false);
+    if (error) setErr(error.message); else onChanged?.();
+  }
+
+  function addFiles(e) {
+    const picked = [...(e.target.files || [])];
+    e.target.value = "";
+    if (picked.length) startUploads(r.id, picked);
+  }
 
   async function remove() {
     if (!confirm(`Delete "${r.title}" and its ${files.length} file(s)? This can't be undone.`)) return;
@@ -82,17 +101,28 @@ function ReportCard({ r, me, owner, onDeleted }) {
   }
 
   return (
-    <article className="card report">
+    <article className={`card report ${ongoing ? "ongoing" : ""} ${late ? "late" : ""}`}>
       <header className="row between">
         <span className="chip">{t.icon} {t.label}</span>
-        <span className="muted small">{dayLabel(r.work_date)}</span>
+        {ongoing
+          ? <span className={`due ${late ? "late" : ""}`}>{dueLabel(r.due_date)} · {dayLabel(r.due_date)}</span>
+          : <span className="muted small">{dayLabel(r.work_date)}</span>}
       </header>
       <h3>{r.title}</h3>
       {owner && <div className="small"><strong>{owner.full_name}</strong> <span className="muted">· {owner.title}</span></div>}
       {r.client && <div className="small">Client: <strong>{r.client}</strong></div>}
       {r.note && <p className="note">{r.note}</p>}
+      {ongoing && r.delay_reason && <p className="reason-text small"><strong>Why it takes longer:</strong> {r.delay_reason}</p>}
       {r.link && <a className="small" href={r.link} target="_blank" rel="noopener noreferrer">{r.link.replace(/^https?:\/\//, "").slice(0, 60)}</a>}
       {files.length > 0 && <ul className="files">{files.map((f) => <FileRow key={f.id} f={f} mine={mine} />)}</ul>}
+      {mine && (
+        <div className="row gap wrap">
+          <button className="btn small" disabled={busy} onClick={() => picker.current.click()}>+ Add files</button>
+          <input ref={picker} type="file" multiple hidden onChange={addFiles} />
+          {ongoing && <button className="btn small primary" disabled={busy} onClick={markSubmitted}>Mark as submitted</button>}
+        </div>
+      )}
+      {err && <p className="error small">{err}</p>}
       {canDelete && (
         <button className="link danger small" disabled={busy} onClick={remove}>
           {busy ? "Deleting…" : "Delete (allowed for 24 hours after submitting)"}
@@ -102,12 +132,12 @@ function ReportCard({ r, me, owner, onDeleted }) {
   );
 }
 
-export default function Reports({ reports, me, membersById, onDeleted, empty }) {
+export default function Reports({ reports, me, membersById, onDeleted, onChanged, empty }) {
   if (!reports.length) return <p className="muted empty">{empty}</p>;
   return (
     <div className="stack">
       {reports.map((r) => (
-        <ReportCard key={r.id} r={r} me={me} owner={membersById && r.owner_id !== me ? membersById[r.owner_id] : null} onDeleted={onDeleted} />
+        <ReportCard key={r.id} r={r} me={me} owner={membersById && r.owner_id !== me ? membersById[r.owner_id] : null} onDeleted={onDeleted} onChanged={onChanged || onDeleted} />
       ))}
     </div>
   );

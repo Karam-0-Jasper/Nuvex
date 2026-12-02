@@ -29,6 +29,7 @@ export default function Monthly({ members, everyone }) {
     setNote("");
     supabase.from("submissions")
       .select("id, owner_id, work_type, title, client, note, link, work_date, created_at, submission_files(id, size_bytes, status)")
+      .eq("status", "done") // finished work only; projects in progress show on Home
       .gte("work_date", isoDate(start)).lt("work_date", isoDate(addMonths(start, 1)))
       .order("work_date", { ascending: true }).order("created_at", { ascending: true })
       .range(0, LIMIT - 1)
