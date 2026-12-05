@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Field } from "./Auth.jsx";
 import { message, rpc } from "./sync.js";
 
-function Sheet({ title, onClose, children }) {
+export function Sheet({ title, onClose, children }) {
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>

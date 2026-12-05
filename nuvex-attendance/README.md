@@ -40,8 +40,23 @@ When a school database is connected (`src/config.js`), everyone logs in first:
 
 Without a database the app runs with no logins and saves everything on the device (this is what the preview link does).
 
+## Classes & grades (school version)
+With logins on, the home screen has two sections: **Attendance** and **Classes & grades**.
+- **School admin:** makes classes, adds students (paste a list, one name per line), adds subjects and picks each
+  subject's teacher and the class sponsor (under **Setup**). Can enter and see every grade.
+- **Class sponsor:** sees every subject's grades in their class and prints report cards.
+- **Subject teacher:** sees the students of the classes they teach and enters grades only for their own subjects.
+- Grades: 6 marking periods + 2 semester exams, whole numbers 0–100, 70 to pass (shown in red below that).
+  Semester average = the 3 periods and the exam, averaged; yearly = the two semesters averaged; rounded to whole numbers.
+  The rules are in `src/grades.js`.
+- Grades typed with no connection are saved on the phone and uploaded later, like attendance marks.
+  Setting up classes, students and subjects needs a connection.
+- Report cards: print one student or the whole class, or save as PDF from the phone's print screen.
+- The server enforces all of this (`supabase/records.sql`), not just the screens.
+
 ### Connecting the database
 1. In Supabase, open the project → **SQL Editor** → New query → paste all of `supabase/schema.sql` → **Run**.
+   Then a second new query with all of `supabase/records.sql` → **Run** (classes & grades).
 2. Put the project URL and the **publishable** key in `src/config.js` (or set `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`
    in Vercel). The publishable key is meant to be public: every table is locked and the only way in is the
    functions in `schema.sql`, which check the login on the server. Never put the `service_role`/secret key in the app.
