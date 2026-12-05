@@ -80,5 +80,4 @@ Put the two `VITE_` values in `pace-vault/.env`. The upload route (`api/files.js
 - `supabase/schema.sql`: tables and privacy rules.
 
 ## Coming next
-- **Phase 2:** contracts (received → in progress → delivered → paid), each linked to the work done for it. Money view for Khaos.
-- **Phase 3:** WhatsApp history import and a weekly AI recap for Jac. For the import, export the group chat **"Without media"**: that's a small text file instead of 4.25 GB.
+- WhatsApp history import and a weekly AI recap for Jac. For the import, export the group chat **"Without media"**: that's a small text file instead of 4.25 GB.
