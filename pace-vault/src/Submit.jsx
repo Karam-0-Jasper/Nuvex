@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
 import { REASON_AFTER_DAYS, WORK_TYPES } from "./config.js";
 import { addDays, daysFromToday, formatBytes, isoDate } from "./util.js";
 import { startUploads } from "./uploader.js";
+import { loadLinkableContracts } from "./Contracts.jsx";
 
 const BIG = 500 * 1024 * 1024;
 
@@ -11,6 +12,9 @@ export default function Submit({ me, onDone }) {
   const [due, setDue] = useState(isoDate(addDays(new Date(), 2)));
   const [reason, setReason] = useState("");
   const [type, setType] = useState("");
+  const [contracts, setContracts] = useState([]);
+  const [contractId, setContractId] = useState("");
+  useEffect(() => { loadLinkableContracts().then(setContracts).catch(() => setContracts([])); }, []);
   const [title, setTitle] = useState("");
   const [client, setClient] = useState("");
   const [date, setDate] = useState(isoDate());
@@ -41,12 +45,13 @@ export default function Submit({ me, onDone }) {
     setError("");
     const { data, error: err } = await supabase.from("submissions").insert({
       owner_id: me, work_type: type, title: title.trim(), client: client.trim(), note: note.trim(), link: cleanLink,
-      work_date: ongoing ? isoDate() : date,
+      work_date: ongoing ? isoDate() : date, contract_id: contractId || null,
       ...(ongoing ? { status: "in_progress", due_date: due, delay_reason: needsReason ? reason.trim() : "" } : {}),
     }).select("id").single();
     if (err) {
       setBusy(false);
-      return setError(/PACE_REASON_REQUIRED/.test(err.message) ? "Due dates more than 3 days away need a reason of at least 10 characters." : err.message);
+      return setError(/PACE_REASON_REQUIRED/.test(err.message) ? "Due dates more than 3 days away need a reason of at least 10 characters."
+        : /PACE_CONTRACT_NOT_YOURS/.test(err.message) ? "You can only pick contracts you lead." : err.message);
     }
     if (files.length) startUploads(data.id, files);
     onDone(files.length, ongoing);
@@ -67,6 +72,14 @@ export default function Submit({ me, onDone }) {
           </button>
         ))}
       </fieldset>
+      {contracts.length > 0 && (
+        <label>Which contract is this for? <span className="muted">(optional)</span>
+          <select value={contractId} onChange={(e) => setContractId(e.target.value)}>
+            <option value="">Not for a contract</option>
+            {contracts.map((c) => <option key={c.id} value={c.id}>{c.client}: {c.title}</option>)}
+          </select>
+        </label>
+      )}
       <label>Title
         <input required maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Product shoot for new menu" />
       </label>

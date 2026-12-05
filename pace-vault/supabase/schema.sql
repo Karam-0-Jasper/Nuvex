@@ -210,13 +210,107 @@ create policy push_insert on public.push_subscriptions for insert to authenticat
 create policy push_delete on public.push_subscriptions for delete to authenticated using (user_id = auth.uid());
 revoke all on public.push_subscriptions from anon;
 
+-- ---------- Contracts: client deals, their stage, who leads them, and the work delivered for them ----------
+-- Finance access (prices and payments) is separate from review access: the boss grants it per member.
+alter table public.members add column finance boolean not null default false;
+grant update (finance) on public.members to authenticated;
+
+create function private.is_finance() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from members where user_id = auth.uid() and active and (is_boss or finance));
+$$;
+
+create table public.contracts (
+  id          uuid primary key default gen_random_uuid(),
+  client      text not null check (length(client) between 1 and 120),
+  title       text not null check (length(title) between 1 and 140),
+  work_type   text not null default 'other' check (work_type in ('photo','video','edit','design','billboard','branding','social','other')),
+  stage       text not null default 'received' check (stage in ('received','in_progress','delivered','paid','cancelled')),
+  received_on date not null default current_date,
+  due_date    date,
+  lead_id     uuid references auth.users on delete set null,
+  notes       text not null default '' check (length(notes) <= 2000),
+  created_by  uuid not null default auth.uid() references auth.users on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index contracts_stage on public.contracts (stage, due_date);
+
+-- Money lives in its own table so only finance people can read it (row rules can't hide single columns).
+create table public.contract_money (
+  contract_id uuid primary key references public.contracts on delete cascade,
+  amount      numeric(12,2) not null default 0 check (amount >= 0),
+  currency    text not null default 'USD' check (currency in ('USD','LRD')),
+  paid        numeric(12,2) not null default 0 check (paid >= 0),
+  updated_at  timestamptz not null default now()
+);
+
+-- Who may see a contract: finance people see all; anyone else only contracts they lead.
+create function private.can_see_contract(c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select private.is_active_member() and (
+    private.is_finance()
+    or exists (select 1 from contracts k where k.id = c and k.lead_id = auth.uid())
+  );
+$$;
+
+alter table public.contracts      enable row level security;
+alter table public.contract_money enable row level security;
+create policy contracts_read   on public.contracts for select to authenticated using (private.can_see_contract(id));
+create policy contracts_insert on public.contracts for insert to authenticated with check (private.is_finance());
+create policy contracts_update on public.contracts for update to authenticated using (private.is_finance()) with check (private.is_finance());
+create policy contracts_delete on public.contracts for delete to authenticated using (private.is_boss());
+create policy money_read   on public.contract_money for select to authenticated using (private.is_finance());
+create policy money_insert on public.contract_money for insert to authenticated with check (private.is_finance());
+create policy money_update on public.contract_money for update to authenticated using (private.is_finance()) with check (private.is_finance());
+revoke update on public.contracts from authenticated, anon;
+grant  update (client, title, work_type, stage, received_on, due_date, lead_id, notes) on public.contracts to authenticated;
+revoke update on public.contract_money from authenticated, anon;
+grant  update (amount, currency, paid) on public.contract_money to authenticated;
+revoke all on public.contracts, public.contract_money from anon;
+
+create function private.touch_updated() returns trigger language plpgsql set search_path = public as $$
+begin new.updated_at := now(); return new; end; $$;
+revoke execute on function private.touch_updated() from public, anon, authenticated;
+create trigger contracts_touch before update on public.contracts for each row execute function private.touch_updated();
+create trigger money_touch before update on public.contract_money for each row execute function private.touch_updated();
+
+-- ---------- Work reports can say which contract they're for ----------
+alter table public.submissions add column contract_id uuid references public.contracts on delete set null;
+create index submissions_contract on public.submissions (contract_id) where contract_id is not null;
+grant update (contract_id) on public.submissions to authenticated;
+
+-- You can only attach your work to a contract you can see (one you lead, or any if you're finance).
+create function private.check_contract_link() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.contract_id is not null and (tg_op = 'INSERT' or new.contract_id is distinct from old.contract_id)
+     and not private.can_see_contract(new.contract_id) then
+    raise exception 'PACE_CONTRACT_NOT_YOURS: you can only link work to contracts you lead';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function private.check_contract_link() from public, anon, authenticated;
+create trigger pace_check_contract_link before insert or update on public.submissions
+  for each row execute function private.check_contract_link();
+
+revoke execute on function private.is_finance(), private.can_see_contract(uuid) from public, anon;
+grant  execute on function private.is_finance(), private.can_see_contract(uuid) to authenticated;
+
+-- Finance people (Khaos) may see work and files delivered FOR a contract, not anyone's other private work.
+create policy subs_read_contract_work on public.submissions for select to authenticated
+  using (contract_id is not null and private.is_finance());
+create policy files_read_contract_work on public.submission_files for select to authenticated
+  using (private.is_finance() and exists (select 1 from public.submissions s where s.id = submission_id and s.contract_id is not null));
+
 -- ---------- Daily phone reminders (08:00 Monrovia time) ----------
 -- The edge function code is in supabase/functions/pace-reminders/index.ts (deploy with verify_jwt off;
 -- it checks its own secret). Three secrets live in Supabase Vault, created once with
 --   select vault.create_secret('<value>', '<name>');
 -- for pace_vapid_public, pace_vapid_private (a web-push key pair) and pace_cron_secret (any long random string).
 -- The public key also goes in src/config.js (VAPID_PUBLIC_KEY).
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 create extension if not exists pg_cron;
 -- select cron.schedule('pace-daily-reminders', '0 8 * * *', $job$
 --   select net.http_post(

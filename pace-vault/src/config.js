@@ -30,7 +30,7 @@ export const typeOf = (id) => WORK_TYPES.find((t) => t.id === id) || WORK_TYPES.
 // The team, so the boss only has to type each person's email on the Team list screen.
 export const ROSTER = [
   { full_name: "Abubakar Jalloh (Jac)", title: "CEO, Head of Every Department", is_boss: true },
-  { full_name: "Khaos", title: "Financial Head" },
+  { full_name: "Khaos", title: "Financial Head", finance: true },
   { full_name: "Rohi Nelson", title: "Assistant Head of Operations" },
   { full_name: "Perter C Turay", title: "Photographer / Videographer (Editor)" },
   { full_name: "Tayo Davies", title: "Photographer / Videographer (Editor)" },

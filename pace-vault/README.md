@@ -11,6 +11,9 @@
 - **Themes:** Lights out (pure black) and Dim, switch in the top bar.
 - **Sign-in with email + 4-digit PIN.** Chosen for convenience. A 4-digit PIN is weak (10,000 combinations); Supabase rate-limits sign-in attempts and email confirmation stays on, but there's no per-account lockout on the free plan.
 - **Monthly report** (finished work only), with share, spreadsheet and print.
+- **Contracts:** log each client deal (client, job, received date, due date, lead, price in USD or LRD) and move it through **Received → In progress → Delivered → Paid**. Record part-payments and see what's still owed. When reporting work, people pick the contract it's for, so each contract lists everything delivered for it.
+  - **Finance access** (set per person in Team list; Jac always has it) is needed to add contracts, change stages and see prices or payments. Prices live in their own table that nobody else can read.
+  - A member who **leads** a contract sees that contract (no prices) and can link their work to it.
 
 ## What's in phase 1
 
@@ -77,5 +80,4 @@ Put the two `VITE_` values in `pace-vault/.env`. The upload route (`api/files.js
 - `supabase/schema.sql`: tables and privacy rules.
 
 ## Coming next
-- **Phase 2:** contracts (received → in progress → delivered → paid), each linked to the work done for it. Money view for Khaos.
-- **Phase 3:** WhatsApp history import and a weekly AI recap for Jac. For the import, export the group chat **"Without media"**: that's a small text file instead of 4.25 GB.
+- WhatsApp history import and a weekly AI recap for Jac. For the import, export the group chat **"Without media"**: that's a small text file instead of 4.25 GB.

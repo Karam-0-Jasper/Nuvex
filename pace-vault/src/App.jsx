@@ -11,6 +11,7 @@ import Person from "./Person.jsx";
 import { THEMES, applyTheme, getTheme } from "./theme.js";
 import Admin from "./Admin.jsx";
 import Monthly from "./Monthly.jsx";
+import Contracts from "./Contracts.jsx";
 
 const PAGE = 20;
 
@@ -80,6 +81,7 @@ export default function App() {
   const [tab, setTab] = useState("home");
   const [person, setPerson] = useState(null); // a member whose page is open
   const [theme, setTheme] = useState(getTheme);
+  const [leadsAny, setLeadsAny] = useState(false); // leads at least one contract (shows the Contracts tab)
   const [refreshKey, setRefreshKey] = useState(0);
   const [toast, setToast] = useState("");
   const jobs = useUploads();
@@ -108,6 +110,11 @@ export default function App() {
     setMember(list.find((x) => x.user_id === userId && x.active) || null);
   }, [userId]);
   useEffect(() => { setMember(undefined); loadTeam(); }, [loadTeam]);
+  useEffect(() => {
+    if (!userId) return;
+    supabase.from("contracts").select("id", { count: "exact", head: true }).eq("lead_id", userId)
+      .then(({ count }) => setLeadsAny((count || 0) > 0));
+  }, [userId, refreshKey]);
 
   // refresh lists whenever an upload finishes
   useEffect(() => {
@@ -137,11 +144,13 @@ export default function App() {
   const canReview = member.is_boss || grants.some((g) => g.reviewer_id === userId);
   const reviewsEveryone = member.is_boss || grants.some((g) => g.reviewer_id === userId && g.owner_id === null);
   // mirrors the database rule (private.can_view), so the app only offers what the server will allow
+  const finance = member.is_boss || member.finance;
   const canSee = (id) => id === userId || reviewsEveryone || grants.some((g) => g.reviewer_id === userId && g.owner_id === id);
   const tabs = [
     { id: "home", label: "Home", icon: "◉" },
     { id: "mine", label: "My work", icon: "🗂️" },
     { id: "submit", label: "Report", icon: "＋" },
+    (finance || leadsAny) && { id: "contracts", label: "Contracts", icon: "📁" },
     canReview && { id: "monthly", label: "Monthly", icon: "📊" },
     member.is_boss && { id: "admin", label: "Team list", icon: "⚙️" },
   ].filter(Boolean);
@@ -184,13 +193,14 @@ export default function App() {
                 go(ongoing ? "home" : "mine");
               }} />
             )}
+            {current === "contracts" && <Contracts me={userId} members={members} finance={finance} isBoss={member.is_boss} refreshKey={refreshKey} />}
             {current === "monthly" && <Monthly members={members} everyone={reviewsEveryone} />}
             {current === "admin" && <Admin me={userId} members={members} grants={grants} reload={loadTeam} />}
           </>
         )}
       </main>
       {toast && <div className="toast" role="status">{toast}</div>}
-      <nav className="tabs">
+      <nav className={`tabs ${tabs.length > 5 ? "many" : ""}`}>
         {tabs.map((t) => (
           <button key={t.id} className={current === t.id && !person ? "on" : ""} aria-current={current === t.id && !person ? "page" : undefined} onClick={() => go(t.id)}>
             <span aria-hidden="true">{t.icon}</span>{t.label}
