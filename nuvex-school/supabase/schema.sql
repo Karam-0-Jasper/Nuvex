@@ -714,6 +714,32 @@ begin
        where school_id = p_school and not voided and paid_on >= date_trunc('month', now())::date) end);
 end $$;
 
+-- Fill an empty school year with a ready-made set of classes and their subjects, all at once.
+-- p is [{"name": "Grade 7", "subjects": [{"name": "English", "credits": 1}, ...]}, ...] (built by the app
+-- from src/starters.js). Only when the current year has no classes yet, so it can never make duplicates.
+create or replace function public.apply_starter(p_school uuid, p jsonb)
+returns int language plpgsql security definer set search_path = '' as $$
+declare y uuid; c jsonb; su jsonb; nc uuid; i int := 0; j int;
+begin
+  perform private.need(p_school, 'admin', 'registrar');
+  if jsonb_typeof(p) <> 'array' or jsonb_array_length(p) = 0 or jsonb_array_length(p) > 40 then raise exception 'bad_starter'; end if;
+  select id into y from public.years where school_id = p_school and is_current limit 1;
+  if y is null then raise exception 'not_found'; end if;
+  if exists (select 1 from public.classes where school_id = p_school and year_id = y) then raise exception 'has_classes'; end if;
+  for c in select * from jsonb_array_elements(p) loop
+    if jsonb_array_length(coalesce(c -> 'subjects', '[]')) > 30 then raise exception 'bad_starter'; end if;
+    insert into public.classes (school_id, year_id, name, position) values (p_school, y, btrim(c ->> 'name'), i) returning id into nc;
+    j := 0;
+    for su in select * from jsonb_array_elements(coalesce(c -> 'subjects', '[]')) loop
+      insert into public.subjects (school_id, class_id, name, credits, position)
+      values (p_school, nc, btrim(su ->> 'name'), coalesce((su ->> 'credits')::numeric, 1), j);
+      j := j + 1;
+    end loop;
+    i := i + 1;
+  end loop;
+  return i;
+end $$;
+
 -- Give a student (and their parent) a fresh 6-digit portal PIN. It is shown once; only a scrambled copy is kept.
 create or replace function public.set_portal_pin(p_student uuid)
 returns text language plpgsql security definer set search_path = '' as $$
@@ -916,7 +942,7 @@ revoke all on all functions in schema public from public, anon, authenticated;
 grant execute on function
   public.create_school(text, text, text, text), public.make_join_code(uuid, text, text), public.join_school(text),
   public.new_year(uuid, text, boolean), public.accept_application(uuid, uuid), public.fee_balances(uuid, uuid),
-  public.school_stats(uuid), public.set_portal_pin(uuid)
+  public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb)
   to authenticated;
 grant execute on function
   public.school_public(text), public.submit_application(text, jsonb), public.application_status(text, text),

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { enqueue, from, refresh, run, useLoad, useOutbox } from "../db.js";
+import { enqueue, from, refresh, rpc, run, useLoad, useOutbox } from "../db.js";
 import { Empty, Field, Form, Page, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, useClasses, useClassStudents, useMembers, useSubjects } from "../data.js";
 import { cellValue, colsFor, parseScore, scoreMap, SUGGESTED } from "../grades.js";
 import { DAYS, downloadCsv, go, longDate, today } from "../util.js";
+import { startersFor, starterSummary } from "../starters.js";
 
 export default function Classes() {
   const { school, can, years, year, w, me, reloadYears } = useSchool();
@@ -33,7 +34,7 @@ export default function Classes() {
               <Row key={c.id} href={`#/class/${c.id}`} title={c.name} sub={[`${counts.data?.[c.id] || 0} students`, name(c.sponsor_id) && `${w.sponsor}: ${name(c.sponsor_id)}`, isMine(c) && "You teach here"].filter(Boolean).join(" · ")} right="›" />
             ))}
           </ul>
-        ) : <Empty>{canWrite ? `No ${w.classes} yet for ${y?.name}. Add the first one.` : `No ${w.classes} yet. Your administrator sets them up.`}</Empty>}
+        ) : canWrite && y?.is_current ? <Starter yearName={y.name} /> : <Empty>{canWrite ? `No ${w.classes} yet for ${y?.name}. Add the first one.` : `No ${w.classes} yet. Your administrator sets them up.`}</Empty>}
       </Status>
       {sheet === "add" ? (
         <Sheet title={`New ${w.class}`} onClose={() => setSheet(null)}>
@@ -47,6 +48,36 @@ export default function Classes() {
         </Sheet>
       ) : null}
     </Page>
+  );
+}
+
+// Offered while the current year has no classes: fill in a whole ready-made set in one tap.
+function Starter({ yearName }) {
+  const { school, w } = useSchool();
+  const sets = startersFor(school.kind);
+  const [pick, setPick] = useState(sets[0].id);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = sets.find((x) => x.id === pick);
+  async function fill() {
+    setBusy(true); setErr("");
+    try {
+      await rpc("apply_starter", { p_school: school.id, p: set.classes });
+      await refresh(`${school.id}:classes`, `${school.id}:subjects`, `${school.id}:stats`);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  return (
+    <div className="card">
+      <h2 className="h">Start with a ready-made set</h2>
+      <p className="note">No {w.classes} yet for {yearName}. Pick a set and every {w.class} is filled in with its {w.subjects}, so teachers can type marks straight away. You can rename, remove or add any of them after.</p>
+      <label className="field"><span className="field-l">Set</span>
+        <select value={pick} onChange={(e) => setPick(e.target.value)}>{sets.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+        <span className="field-h">{starterSummary(set, w)}: {set.classes.map((c) => c.name).join(", ")}</span></label>
+      {err ? <p className="err" role="alert">{err}</p> : null}
+      <button className="btn pri big" disabled={busy} onClick={fill}>{busy ? "Filling in…" : "Fill in these " + w.classes}</button>
+      <p className="note">Or tap Add at the top to make your own one by one.</p>
+    </div>
   );
 }
 
