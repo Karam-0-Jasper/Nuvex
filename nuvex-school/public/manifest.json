@@ -1,0 +1,10 @@
+{
+  "name": "Nuvex School",
+  "short_name": "School",
+  "description": "Run your whole school without paper.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#14365c",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,327 @@
+import { useMemo, useState } from "react";
+import { enqueue, from, refresh, run, useLoad, useOutbox } from "../db.js";
+import { Empty, Field, Form, Page, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
+import { classOptions, useClasses, useClassStudents, useMembers, useSubjects } from "../data.js";
+import { cellValue, colsFor, parseScore, scoreMap, SUGGESTED } from "../grades.js";
+import { DAYS, downloadCsv, go, longDate, today } from "../util.js";
+
+export default function Classes() {
+  const { school, can, years, year, w, me, reloadYears } = useSchool();
+  const classes = useClasses();
+  const members = useMembers();
+  const [yearId, setYearId] = useState("");
+  const [sheet, setSheet] = useState(null);
+  const y = years.find((x) => x.id === yearId) || year;
+  const counts = useLoad(y ? `${school.id}:students:counts:${y.id}` : null, async () => {
+    const rows = await run(from("students").select("class_id").eq("school_id", school.id).eq("status", "active").limit(20000));
+    const n = {}; for (const r of rows) if (r.class_id) n[r.class_id] = (n[r.class_id] || 0) + 1; return n;
+  });
+  const mine = useLoad(`${school.id}:subjects:mine`, () => run(from("subjects").select("class_id").eq("school_id", school.id).eq("teacher_id", me.id)));
+  const list = (classes.data || []).filter((c) => c.year_id === y?.id);
+  const name = (id) => members.data?.find((m) => m.user_id === id)?.name;
+  const canWrite = can("admin", "registrar");
+  const isMine = (c) => c.sponsor_id === me.id || mine.data?.some((s) => s.class_id === c.id);
+  return (
+    <Page title={w.Classes} sub={y ? `School year ${y.name}` : ""} actions={canWrite && y ? <button className="btn pri" onClick={() => setSheet("add")}>Add</button> : null}>
+      {years.length > 1 ? (
+        <div className="bar"><select aria-label="School year" value={y?.id || ""} onChange={(e) => setYearId(e.target.value)}>{years.map((x) => <option key={x.id} value={x.id}>{x.name}{x.is_current ? " (current)" : ""}</option>)}</select></div>
+      ) : null}
+      <Status q={classes}>
+        {list.length ? (
+          <ul className="list">
+            {list.slice().sort((a, b) => Number(isMine(b)) - Number(isMine(a))).map((c) => (
+              <Row key={c.id} href={`#/class/${c.id}`} title={c.name} sub={[`${counts.data?.[c.id] || 0} students`, name(c.sponsor_id) && `${w.sponsor}: ${name(c.sponsor_id)}`, isMine(c) && "You teach here"].filter(Boolean).join(" · ")} right="›" />
+            ))}
+          </ul>
+        ) : <Empty>{canWrite ? `No ${w.classes} yet for ${y?.name}. Add the first one.` : `No ${w.classes} yet. Your administrator sets them up.`}</Empty>}
+      </Status>
+      {sheet === "add" ? (
+        <Sheet title={`New ${w.class}`} onClose={() => setSheet(null)}>
+          <Form submit={`Add ${w.class}`} fields={[
+            { k: "name", label: "Name", required: true, placeholder: school.kind === "university" ? "BSc Nursing · Year 1 · Sem 1" : "Grade 10A" },
+            { k: "sponsor_id", label: w.sponsor, type: "select", options: (members.data || []).map((m) => [m.user_id, m.name]), empty: "Nobody yet" },
+          ]} onSubmit={async (v) => {
+            const [row] = await run(from("classes").insert({ ...v, school_id: school.id, year_id: y.id, position: list.length }).select());
+            refresh(`${school.id}:classes`, `${school.id}:stats`); setSheet(null); go(`class/${row.id}/setup`);
+          }} />
+        </Sheet>
+      ) : null}
+    </Page>
+  );
+}
+
+export function ClassPage({ id, tab }) {
+  const { school, can, w, me, years } = useSchool();
+  const classes = useClasses();
+  const cls = classes.data?.find((c) => c.id === id);
+  const students = useClassStudents(id);
+  const subjects = useSubjects(id);
+  const members = useMembers();
+  const admin = can("admin", "registrar");
+  const tabs = [["grades", "Grades"], ["attendance", "Attendance"], ["students", "Students"], ["timetable", "Timetable"], admin && ["setup", "Setup"]].filter(Boolean);
+  const t = tab || "grades";
+  if (!cls) return <Page title={w.Class} back="classes"><Status q={classes}><Empty>That {w.class} no longer exists.</Empty></Status></Page>;
+  const props = { cls, students: students.data || [], subjects: subjects.data || [], members: members.data || [], reloadSubjects: subjects.reload, reloadStudents: students.reload };
+  return (
+    <Page title={cls.name} back="classes" sub={`${years.find((y) => y.id === cls.year_id)?.name || ""} · ${props.students.length} students`}>
+      <Tabs tabs={tabs} value={t} onChange={(x) => go(`class/${id}/${x}`)} />
+      {students.stale || subjects.stale ? <p className="note warn">No connection: showing the last saved copy. Marks and attendance you enter are kept and sent later.</p> : null}
+      {t === "grades" ? <Grades {...props} /> : null}
+      {t === "attendance" ? <Attendance {...props} canMark={can("admin", "registrar", "teacher")} /> : null}
+      {t === "students" ? <Roster {...props} /> : null}
+      {t === "timetable" ? <Timetable {...props} canWrite={admin} /> : null}
+      {t === "setup" && admin ? <Setup {...props} /> : null}
+    </Page>
+  );
+}
+
+// ───────────── Grades ─────────────
+function Grades({ cls, students, subjects, members }) {
+  const { school, can, me, w } = useSchool();
+  const kind = school.kind;
+  const cols = colsFor(kind);
+  const mineFirst = subjects.find((s) => s.teacher_id === me.id) || subjects[0];
+  const [subId, setSubId] = useState("");
+  const sub = subjects.find((s) => s.id === subId) || mineFirst;
+  const scores = useLoad(sub ? `${school.id}:scores:${sub.id}` : null, () => run(from("scores").select("*").eq("subject_id", sub.id).limit(20000)));
+  const regs = useLoad(kind === "university" && sub ? `${school.id}:regs:${sub.id}` : null, () => run(from("course_regs").select("student_id").eq("subject_id", sub.id)));
+  const out = useOutbox();
+  const map = useMemo(() => {
+    const m = scoreMap(scores.data);
+    for (const o of out.pending) if (o.t === "score") (m[o.student_id + "|" + o.subject_id] ||= Array(8).fill(null))[o.period - 1] = o.score;
+    return m;
+  }, [scores.data, out.pending]);
+
+  if (!subjects.length) return <Empty>{can("admin", "registrar") ? <>Add this {w.class}'s {w.subjects} under <a href={`#/class/${cls.id}/setup`}>Setup</a> first.</> : `No ${w.subjects} yet. Your administrator adds them.`}</Empty>;
+  const canEdit = can("admin", "registrar") || sub.teacher_id === me.id || cls.sponsor_id === me.id;
+  const list = kind === "university" && regs.data ? students.filter((s) => regs.data.some((r) => r.student_id === s.id)) : students;
+  const teacher = members.find((m) => m.user_id === sub.teacher_id)?.name;
+
+  const save = (st, slot, value) => enqueue([{ t: "score", school_id: school.id, student_id: st.id, subject_id: sub.id, period: slot, score: value }]);
+  async function registerAll() {
+    await run(from("course_regs").upsert(students.map((s) => ({ school_id: school.id, student_id: s.id, subject_id: sub.id })), { onConflict: "student_id,subject_id" }));
+    regs.reload();
+  }
+  function exportCsv() {
+    downloadCsv(`${cls.name} ${sub.name}.csv`.replace(/[\\/:*?"<>|]/g, "-"), [["Student", ...cols.map((c) => c.label)],
+      ...list.map((st) => [st.name, ...cols.map((c) => cellValue(c, map[st.id + "|" + sub.id], kind) ?? "")])]);
+  }
+  return (
+    <>
+      <div className="chips" role="tablist" aria-label={w.Subjects}>
+        {subjects.map((s) => <button key={s.id} role="tab" aria-selected={s.id === sub.id} className={"chip" + (s.id === sub.id ? " is-on" : "")} onClick={() => setSubId(s.id)}>{s.name}</button>)}
+      </div>
+      <p className="gs-who">{sub.name}{teacher ? `, taught by ${teacher}` : ""}. {canEdit ? "Type a mark from 0 to 100. It saves by itself." : "You can look, but only this subject's teacher can change marks."}</p>
+      {!students.length ? <Empty>This {w.class} has no students yet.</Empty> : !list.length ? (
+        <Empty>Nobody has signed up for this course yet. Students sign up in the portal.{can("admin", "registrar") ? <> <button className="link" onClick={registerAll}>Sign up everyone in this programme</button></> : null}</Empty>
+      ) : (
+        <div className="scroll-x">
+          <table className="gs">
+            <thead><tr><th className="gs-name">Student</th>{cols.map((c) => <th key={c.label} title={c.label} className={c.avg ? "is-avg" : ""}>{c.short}</th>)}</tr></thead>
+            <tbody>
+              {list.map((st, row) => (
+                <tr key={st.id}>
+                  <th className="gs-name"><a href={`#/student/${st.id}/grades`}>{st.name}</a></th>
+                  {cols.map((c) => {
+                    const v = cellValue(c, map[st.id + "|" + sub.id], kind);
+                    const fail = typeof v === "number" && v < school.pass_mark;
+                    return c.slot && canEdit
+                      ? <td key={c.label}><ScoreInput value={v} fail={fail} label={`${st.name}, ${c.label}`} row={row} slot={c.slot} onSave={(n) => save(st, c.slot, n)} /></td>
+                      : <td key={c.label} className={(c.avg ? "is-avg " : "") + (fail ? "is-fail" : "")}>{v ?? ""}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="stack"><button className="btn ghost" onClick={exportCsv}>Download these marks (CSV)</button></div>
+    </>
+  );
+}
+
+function ScoreInput({ value, fail, label, row, slot, onSave }) {
+  const [text, setText] = useState(null); // null = not being edited
+  const [bad, setBad] = useState(false);
+  function commit() {
+    if (text == null) return;
+    const n = parseScore(text);
+    if (n === undefined) { setBad(true); setText(null); setTimeout(() => setBad(false), 1500); return; }
+    if (n !== (value ?? null)) onSave(n);
+    setText(null);
+  }
+  return (
+    <input className={"score" + (fail ? " is-fail" : "") + (bad ? " is-bad" : "")} inputMode="numeric" maxLength={3} aria-label={label} data-cell={`${row}:${slot}`}
+      value={text ?? (value ?? "")} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); commit(); document.querySelector(`[data-cell="${row + 1}:${slot}"]`)?.focus(); }
+        if (e.key === "Escape") { setText(null); e.target.blur(); }
+      }} />
+  );
+}
+
+// ───────────── Attendance ─────────────
+const MARKS = [["p", "Present"], ["a", "Absent"], ["l", "Late"], ["e", "Excused"]];
+function Attendance({ cls, students, canMark }) {
+  const { school } = useSchool();
+  const [day, setDay] = useState(today());
+  const q = useLoad(`${school.id}:att:${cls.id}:${day}`, () => run(from("attendance").select("student_id, status").eq("class_id", cls.id).eq("day", day)));
+  const out = useOutbox();
+  const marks = useMemo(() => {
+    const m = {}; for (const r of q.data || []) m[r.student_id] = r.status;
+    for (const o of out.pending) if (o.t === "att" && o.day === day) m[o.student_id] = o.status;
+    return m;
+  }, [q.data, out.pending, day]);
+  const set = (list, status) => enqueue(list.map((st) => ({ t: "att", school_id: school.id, student_id: st.id, class_id: cls.id, day, status })));
+  const n = (s) => students.filter((st) => marks[st.id] === s).length;
+  const unmarked = students.filter((st) => !marks[st.id]);
+  async function report() {
+    const rows = await run(from("attendance").select("student_id, status").eq("class_id", cls.id).limit(50000));
+    const c = {}; for (const r of rows) ((c[r.student_id] ||= { p: 0, a: 0, l: 0, e: 0 })[r.status]++);
+    downloadCsv(`${cls.name} attendance.csv`.replace(/[\\/:*?"<>|]/g, "-"), [["Student", "Present", "Absent", "Late", "Excused"], ...students.map((s) => [s.name, c[s.id]?.p || 0, c[s.id]?.a || 0, c[s.id]?.l || 0, c[s.id]?.e || 0])]);
+  }
+  return (
+    <>
+      <div className="bar wrap">
+        <Field label="Day"><input type="date" value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} /></Field>
+        {canMark && unmarked.length ? <button className="btn" onClick={() => set(unmarked, "p")}>Mark the other {unmarked.length} present</button> : null}
+      </div>
+      <p className="note" role="status">{longDate(day)}: {n("p")} present, {n("a")} absent, {n("l")} late, {n("e")} excused{unmarked.length ? `, ${unmarked.length} not marked` : ""}.</p>
+      {!students.length ? <Empty>This class has no students yet.</Empty> : (
+        <ul className="list att">
+          {students.map((st) => (
+            <li key={st.id}><div className="row">
+              <span className="row-m"><span className="row-t">{st.name}</span></span>
+              <span className="marks" role="group" aria-label={st.name}>
+                {MARKS.map(([k, lab]) => (
+                  <button key={k} type="button" disabled={!canMark} aria-pressed={marks[st.id] === k} title={lab} aria-label={lab}
+                    className={"mark m-" + k + (marks[st.id] === k ? " is-on" : "")} onClick={() => set([st], marks[st.id] === k ? null : k)}>{lab[0]}</button>
+                ))}
+              </span>
+            </div></li>
+          ))}
+        </ul>
+      )}
+      <p className="field-h">P present · A absent · L late · E excused. Tap again to clear.</p>
+      <div className="stack"><button className="btn ghost" onClick={report}>Download the attendance totals (CSV)</button></div>
+    </>
+  );
+}
+
+// ───────────── Students in the class ─────────────
+function Roster({ cls, students }) {
+  const { can, w } = useSchool();
+  return (
+    <>
+      {students.length ? <ul className="list">{students.map((s, i) => <Row key={s.id} href={`#/student/${s.id}`} title={`${i + 1}. ${s.name}`} sub={s.student_no} right="›" />)}</ul>
+        : <Empty>No students in this {w.class} yet.</Empty>}
+      {can("admin", "registrar") ? <p className="note">Add students on the <a href="#/students">Students</a> page (pick this {w.class} there), or move a whole {w.class} here from Setup.</p> : null}
+    </>
+  );
+}
+
+// ───────────── Timetable ─────────────
+function Timetable({ cls, subjects, canWrite }) {
+  const { school, w } = useSchool();
+  const q = useLoad(`${school.id}:tt:${cls.id}`, () => run(from("timetable").select("*").eq("class_id", cls.id).order("dow").order("starts")));
+  const [edit, setEdit] = useState(null);
+  const what = (r) => subjects.find((s) => s.id === r.subject_id)?.name || r.label || "—";
+  const done = () => { setEdit(null); q.reload(); };
+  return (
+    <>
+      {canWrite ? <div className="bar"><span /><button className="btn pri" onClick={() => setEdit({ dow: 1, starts: "08:00", ends: "08:45" })}>Add a period</button></div> : null}
+      <Status q={q} empty="No timetable yet.">
+        {DAYS.map((d, i) => {
+          const rows = (q.data || []).filter((r) => r.dow === i + 1);
+          return rows.length ? (
+            <div key={d} className="block"><h2 className="h">{d}</h2>
+              <ul className="list">{rows.map((r) => <Row key={r.id} title={what(r)} sub={`${r.starts.slice(0, 5)} to ${r.ends.slice(0, 5)}`} onClick={canWrite ? () => setEdit({ ...r, starts: r.starts.slice(0, 5), ends: r.ends.slice(0, 5) }) : undefined} />)}</ul>
+            </div>
+          ) : null;
+        })}
+      </Status>
+      {edit ? (
+        <Sheet title={edit.id ? "Edit period" : "New period"} onClose={() => setEdit(null)}>
+          <Form initial={edit} fields={[
+            { k: "dow", label: "Day", type: "select", required: true, options: DAYS.map((d, i) => [String(i + 1), d]) },
+            { k: "starts", label: "Starts", type: "time", required: true, half: true }, { k: "ends", label: "Ends", type: "time", required: true, half: true },
+            { k: "subject_id", label: w.Subject, type: "select", options: subjects.map((s) => [s.id, s.name]), empty: "None (use the label below)" },
+            { k: "label", label: "Label", placeholder: "Break, Assembly, Exam: Mathematics…" },
+          ]} onSubmit={async (v) => {
+            const row = { ...v, dow: Number(v.dow) };
+            await run(edit.id ? from("timetable").update(row).eq("id", edit.id) : from("timetable").insert({ ...row, school_id: school.id, class_id: cls.id }));
+            done();
+          }} onDelete={edit.id ? async () => { await run(from("timetable").delete().eq("id", edit.id)); done(); } : undefined} />
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+// ───────────── Setup: subjects, sponsor, moving students ─────────────
+function Setup({ cls, students, subjects, members, reloadSubjects }) {
+  const { school, w, years, year } = useSchool();
+  const classes = useClasses();
+  const [edit, setEdit] = useState(null);
+  const [err, setErr] = useState("");
+  const [moveTo, setMoveTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const uni = school.kind === "university";
+  const teachers = members.map((m) => [m.user_id, m.name]);
+  const fields = [
+    { k: "name", label: "Name", required: true },
+    { k: "teacher_id", label: "Teacher", type: "select", options: teachers, empty: "Nobody yet", hint: "Only this person (plus the sponsor, registrar and administrators) can enter its marks." },
+    ...(uni ? [{ k: "credits", label: "Credit hours", type: "number", required: true, min: 0.5, max: 30, step: 0.5 }] : []),
+  ];
+  const have = new Set(subjects.map((s) => s.name.toLowerCase()));
+  const after = () => { setEdit(null); reloadSubjects(); refresh(`${school.id}:subjects:mine`); };
+  async function quick(name) {
+    try { await run(from("subjects").insert({ school_id: school.id, class_id: cls.id, name, position: subjects.length, credits: uni ? 3 : 1 })); after(); } catch (e) { setErr(e.message); }
+  }
+  async function move() {
+    setBusy(true); setErr("");
+    try {
+      await run(from("students").update({ class_id: moveTo }).eq("class_id", cls.id).eq("status", "active"));
+      refresh(`${school.id}:students`); setMoveTo("");
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  const others = classOptions(classes.data, years, year).filter(([cid]) => cid !== cls.id);
+  return (
+    <>
+      <h2 className="h">{w.Subjects}</h2>
+      {subjects.length ? <ul className="list">{subjects.map((s) => <Row key={s.id} title={s.name} sub={[members.find((m) => m.user_id === s.teacher_id)?.name || "No teacher yet", uni && `${Number(s.credits)} credits`].filter(Boolean).join(" · ")} right="Change" onClick={() => setEdit(s)} />)}</ul> : <Empty>No {w.subjects} yet.</Empty>}
+      <div className="chips">
+        {SUGGESTED[school.kind].filter((n) => !have.has(n.toLowerCase())).slice(0, 10).map((n) => <button key={n} className="chip" onClick={() => quick(n)}>+ {n}</button>)}
+        <button className="chip is-on" onClick={() => setEdit({ credits: uni ? 3 : 1 })}>+ Another {w.subject}</button>
+      </div>
+      {err ? <p className="err" role="alert">{err}</p> : null}
+
+      <h2 className="h">{w.Class} details</h2>
+      <Form key={cls.name + cls.sponsor_id} initial={cls} submit="Save details" deleteLabel={`Delete this ${w.class}`} fields={[
+        { k: "name", label: "Name", required: true },
+        { k: "sponsor_id", label: w.sponsor, type: "select", options: teachers, empty: "Nobody yet", hint: "The sponsor can enter marks for every subject here." },
+      ]} onSubmit={async (v) => { await run(from("classes").update(v).eq("id", cls.id)); refresh(`${school.id}:classes`); }}
+        onDelete={async () => {
+          if (students.length) throw new Error(`This ${w.class} still has ${students.length} students. Move them first (below).`);
+          await run(from("classes").delete().eq("id", cls.id)); refresh(`${school.id}:classes`, `${school.id}:stats`); go("classes");
+        }} />
+
+      <h2 className="h">Move everyone (promotion)</h2>
+      <p className="note">At the end of the year, start the new school year in School settings, then move this {w.class}'s {students.length} students into their new {w.class}. Their old grades stay in the record for transcripts.</p>
+      <div className="bar wrap">
+        <select aria-label="Move to" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}><option value="">Choose where to…</option>{others.map(([cid, n]) => <option key={cid} value={cid}>{n}</option>)}</select>
+        <button className="btn" disabled={!moveTo || busy || !students.length} onClick={move}>Move {students.length} students</button>
+      </div>
+      {edit ? (
+        <Sheet title={edit.id ? `Edit ${w.subject}` : `New ${w.subject}`} onClose={() => setEdit(null)}>
+          <Form fields={fields} initial={edit} deleteLabel={`Remove ${w.subject}`}
+            onSubmit={async (v) => { await run(edit.id ? from("subjects").update(v).eq("id", edit.id) : from("subjects").insert({ ...v, school_id: school.id, class_id: cls.id, position: subjects.length })); after(); }}
+            onDelete={edit.id ? async () => { await run(from("subjects").delete().eq("id", edit.id)); after(); } : undefined}>
+            {edit.id ? <p className="field-h">Removing a {w.subject} also removes every mark entered for it.</p> : null}
+          </Form>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
