@@ -287,3 +287,34 @@ button.wall-card:active { transform: scale(.98); }
 .segmented button { min-height: 42px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; }
 .segmented button.on { background: var(--accent); color: var(--accent-ink); }
 .reason textarea { border-color: var(--warn); }
+
+/* ---------- contracts ---------- */
+.tabs.many button { font-size: .66rem; padding-inline: 2px; }
+.tabs.many button span { font-size: 1.05rem; }
+.scroll-x { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.scroll-x::-webkit-scrollbar { display: none; }
+.chip.button { white-space: nowrap; color: var(--text); background: var(--card); padding: 6px 12px; min-height: 34px; }
+.chip.button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.chip.button.on .muted { color: inherit; opacity: .7; }
+.money-summary { display: flex; flex-direction: column; gap: 8px; }
+.money-summary .stats b { font-size: 1.15rem; }
+.stats .owed b { color: var(--warn); }
+b.ok, strong.ok { color: var(--ok); }
+strong.warn { color: var(--warn); }
+.contract-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.contract { width: 100%; text-align: left; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+  padding: 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }
+.contract:hover, .contract:focus-visible { border-color: var(--accent); }
+.contract.late { border-color: var(--bad); }
+.contract-foot { margin-top: 4px; }
+.stage { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; padding: 3px 9px; border-radius: 99px; background: var(--raise); }
+.stage-received { background: rgba(108, 140, 255, .18); color: #9db2ff; }
+.stage-in_progress { background: var(--accent-soft); color: var(--accent); }
+.stage-delivered { background: rgba(78, 201, 176, .16); color: #4ec9b0; }
+.stage-paid { background: rgba(60, 207, 122, .16); color: var(--ok); }
+.stage-cancelled { background: var(--bad-soft); color: var(--bad); }
+.stepper { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.stepper li { text-align: center; font-size: .72rem; font-weight: 700; color: var(--muted); padding: 8px 2px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.stepper li.done { color: var(--ok); border-color: rgba(60, 207, 122, .4); }
+.stepper li.now { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.money-card input { flex: 1; }
