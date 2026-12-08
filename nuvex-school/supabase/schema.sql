@@ -1,0 +1,932 @@
+-- Nuvex School: one database for every school.
+-- Run this whole file once in the Supabase SQL Editor. It is safe to run again after an update.
+--
+-- How privacy works:
+--   * Every row carries a school_id. Row Level Security only lets a signed-in person touch rows of a
+--     school they are a member of, and only in the ways their role allows.
+--   * Rows can only point at other rows of the SAME school (composite foreign keys), so one school
+--     can never attach its data to another school's students.
+--   * People without a staff login (applicants, students, parents, anyone checking a document) never
+--     touch tables. They go through a few narrow functions at the bottom of this file.
+
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists private;
+
+-- ───────────────────────────── Tables ─────────────────────────────
+
+create table if not exists public.schools (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique check (code ~ '^[a-z0-9][a-z0-9-]{2,29}$'),
+  name text not null check (char_length(name) between 2 and 120),
+  kind text not null default 'high' check (kind in ('high', 'university')),
+  theme int not null default 0 check (theme between 0 and 999),
+  motto text check (char_length(motto) <= 160),
+  address text check (char_length(address) <= 240),
+  phone text check (char_length(phone) <= 40),
+  email text check (char_length(email) <= 120),
+  logo text check (char_length(logo) <= 120000),
+  head_name text check (char_length(head_name) <= 120),
+  pass_mark int not null default 70 check (pass_mark between 1 and 100),
+  currency text not null default 'USD' check (currency in ('USD', 'LRD')),
+  admissions_on boolean not null default true,
+  portal_on boolean not null default true,
+  student_seq int not null default 0,
+  receipt_seq int not null default 0,
+  doc_seq int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  school_id uuid not null references public.schools on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  role text not null check (role in ('admin', 'registrar', 'teacher', 'bursar', 'librarian', 'nurse')),
+  name text not null check (char_length(name) between 1 and 120),
+  created_at timestamptz not null default now(),
+  primary key (school_id, user_id)
+);
+create index if not exists members_user on public.members (user_id);
+
+create table if not exists public.join_codes (
+  code text primary key,
+  school_id uuid not null references public.schools on delete cascade,
+  role text not null check (role in ('admin', 'registrar', 'teacher', 'bursar', 'librarian', 'nurse')),
+  name text not null,
+  created_by uuid,
+  expires_at timestamptz not null default now() + interval '14 days',
+  used_by uuid
+);
+create index if not exists join_codes_school on public.join_codes (school_id);
+
+create table if not exists public.years (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  is_current boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (school_id, id)
+);
+create index if not exists years_school on public.years (school_id);
+
+create table if not exists public.classes (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  year_id uuid not null,
+  name text not null check (char_length(name) between 1 and 80),
+  sponsor_id uuid,
+  position int not null default 0,
+  unique (school_id, id),
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete cascade,
+  foreign key (school_id, sponsor_id) references public.members (school_id, user_id) on delete set null (sponsor_id)
+);
+create index if not exists classes_school on public.classes (school_id, year_id);
+
+create table if not exists public.students (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  class_id uuid,
+  student_no text check (char_length(student_no) <= 30),
+  name text not null check (char_length(name) between 1 and 120),
+  gender text check (gender in ('m', 'f')),
+  dob date,
+  address text check (char_length(address) <= 240),
+  phone text check (char_length(phone) <= 40),
+  email text check (char_length(email) <= 120),
+  nationality text check (char_length(nationality) <= 60),
+  guardian text check (char_length(guardian) <= 120),
+  guardian_relation text check (char_length(guardian_relation) <= 40),
+  guardian_phone text check (char_length(guardian_phone) <= 40),
+  prev_school text check (char_length(prev_school) <= 160),
+  admitted_on date not null default current_date,
+  status text not null default 'active' check (status in ('active', 'graduated', 'left', 'suspended')),
+  notes text check (char_length(notes) <= 2000),
+  created_at timestamptz not null default now(),
+  unique (school_id, id),
+  unique (school_id, student_no),
+  -- A class that still has students cannot be deleted: move them first.
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete restrict
+);
+create index if not exists students_class on public.students (school_id, class_id);
+
+create table if not exists public.student_photos (
+  student_id uuid primary key,
+  school_id uuid not null references public.schools on delete cascade,
+  data text not null check (char_length(data) <= 60000),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create index if not exists student_photos_school on public.student_photos (school_id);
+
+create table if not exists public.student_health (
+  student_id uuid primary key,
+  school_id uuid not null references public.schools on delete cascade,
+  blood_group text check (char_length(blood_group) <= 10),
+  allergies text check (char_length(allergies) <= 500),
+  conditions text check (char_length(conditions) <= 1000),
+  emergency_contact text check (char_length(emergency_contact) <= 160),
+  notes text check (char_length(notes) <= 2000),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create index if not exists student_health_school on public.student_health (school_id);
+
+create table if not exists public.staff (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  name text not null check (char_length(name) between 1 and 120),
+  title text check (char_length(title) <= 80),
+  department text check (char_length(department) <= 80),
+  employee_no text check (char_length(employee_no) <= 30),
+  gender text check (gender in ('m', 'f')),
+  phone text check (char_length(phone) <= 40),
+  email text check (char_length(email) <= 120),
+  hired_on date,
+  salary numeric(12, 2) check (salary >= 0),
+  status text not null default 'active' check (status in ('active', 'left')),
+  notes text check (char_length(notes) <= 2000),
+  unique (school_id, id)
+);
+create index if not exists staff_school on public.staff (school_id);
+
+create table if not exists public.payslips (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  staff_id uuid not null,
+  month date not null check (extract(day from month) = 1),
+  gross numeric(12, 2) not null check (gross >= 0),
+  deductions numeric(12, 2) not null default 0 check (deductions >= 0),
+  note text check (char_length(note) <= 300),
+  paid_on date,
+  unique (staff_id, month),
+  foreign key (school_id, staff_id) references public.staff (school_id, id) on delete cascade
+);
+create index if not exists payslips_school on public.payslips (school_id, month);
+
+create table if not exists public.subjects (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  class_id uuid not null,
+  name text not null check (char_length(name) between 1 and 80),
+  teacher_id uuid,
+  credits numeric(4, 1) not null default 1 check (credits > 0 and credits <= 30),
+  position int not null default 0,
+  unique (school_id, id),
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete cascade,
+  foreign key (school_id, teacher_id) references public.members (school_id, user_id) on delete set null (teacher_id)
+);
+create index if not exists subjects_class on public.subjects (school_id, class_id);
+create index if not exists subjects_teacher on public.subjects (teacher_id);
+
+-- Periods 1 to 8. High school: 1-3 marking periods, 4 first semester exam, 5-7 marking periods, 8 second semester exam.
+-- University: 1 coursework, 2 midterm, 3 final exam.
+create table if not exists public.scores (
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  subject_id uuid not null,
+  period smallint not null check (period between 1 and 8),
+  score smallint not null check (score between 0 and 100),
+  primary key (student_id, subject_id, period),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade,
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists scores_subject on public.scores (school_id, subject_id);
+
+-- University only: which courses a student has signed up for.
+create table if not exists public.course_regs (
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  subject_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (student_id, subject_id),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade,
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists course_regs_subject on public.course_regs (school_id, subject_id);
+
+create table if not exists public.attendance (
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  day date not null,
+  status text not null check (status in ('p', 'a', 'l', 'e')),  -- present, absent, late, excused
+  class_id uuid,
+  primary key (student_id, day),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade,
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete set null (class_id)
+);
+create index if not exists attendance_class_day on public.attendance (school_id, class_id, day);
+
+create table if not exists public.fee_items (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  year_id uuid not null,
+  class_id uuid,  -- empty means every class
+  name text not null check (char_length(name) between 1 and 80),
+  amount numeric(12, 2) not null check (amount > 0),
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete cascade,
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete cascade
+);
+create index if not exists fee_items_school on public.fee_items (school_id, year_id);
+
+-- Per-student change to what they owe: a scholarship (negative) or an extra charge (positive).
+create table if not exists public.fee_adjustments (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  year_id uuid not null,
+  amount numeric(12, 2) not null check (amount <> 0),
+  reason text not null check (char_length(reason) between 1 and 160),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade,
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete cascade
+);
+create index if not exists fee_adjustments_student on public.fee_adjustments (school_id, student_id);
+
+-- Payments are never deleted. A wrong one is marked as voided, with a reason, by an admin.
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  year_id uuid not null,
+  amount numeric(12, 2) not null check (amount > 0),
+  method text not null default 'cash' check (method in ('cash', 'mobile money', 'bank', 'cheque', 'other')),
+  reference text check (char_length(reference) <= 80),
+  note text check (char_length(note) <= 300),
+  paid_on date not null default current_date,
+  receipt_no int,
+  voided boolean not null default false,
+  void_reason text check (char_length(void_reason) <= 300),
+  recorded_by uuid,
+  created_at timestamptz not null default now(),
+  unique (school_id, id),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete restrict,
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete restrict
+);
+create index if not exists payments_student on public.payments (school_id, student_id);
+create index if not exists payments_day on public.payments (school_id, paid_on);
+
+create table if not exists public.applications (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  ref text not null,
+  name text not null check (char_length(name) between 2 and 120),
+  gender text check (gender in ('m', 'f')),
+  dob date,
+  applying_for text check (char_length(applying_for) <= 80),
+  guardian text check (char_length(guardian) <= 120),
+  guardian_phone text check (char_length(guardian_phone) <= 40),
+  phone text check (char_length(phone) <= 40),
+  address text check (char_length(address) <= 240),
+  prev_school text check (char_length(prev_school) <= 160),
+  note text check (char_length(note) <= 1000),
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'rejected')),
+  student_id uuid,
+  created_at timestamptz not null default now(),
+  unique (school_id, ref)
+);
+create index if not exists applications_school on public.applications (school_id, status, created_at);
+
+-- Every official paper the school issues. The code lets anyone check that a paper is real.
+create table if not exists public.documents (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  type text not null check (char_length(type) <= 40),
+  title text not null check (char_length(title) <= 160),
+  person text not null check (char_length(person) <= 120),
+  student_id uuid,
+  serial int,
+  code text unique,
+  revoked boolean not null default false,
+  issued_by uuid,
+  issued_at timestamptz not null default now(),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete set null (student_id)
+);
+create index if not exists documents_school on public.documents (school_id, issued_at);
+create index if not exists documents_student on public.documents (student_id);
+
+create table if not exists public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  title text not null check (char_length(title) between 1 and 120),
+  body text not null default '' check (char_length(body) <= 4000),
+  audience text not null default 'all' check (audience in ('all', 'staff', 'students')),
+  created_at timestamptz not null default now()
+);
+create index if not exists announcements_school on public.announcements (school_id, created_at);
+
+create table if not exists public.timetable (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  class_id uuid not null,
+  dow smallint not null check (dow between 1 and 7),  -- 1 Monday
+  starts time not null,
+  ends time not null,
+  subject_id uuid,
+  label text check (char_length(label) <= 80),
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete cascade,
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists timetable_class on public.timetable (school_id, class_id);
+
+create table if not exists public.books (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  author text check (char_length(author) <= 120),
+  shelf text check (char_length(shelf) <= 40),
+  copies int not null default 1 check (copies between 0 and 100000),
+  unique (school_id, id)
+);
+create index if not exists books_school on public.books (school_id);
+
+create table if not exists public.loans (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  book_id uuid not null,
+  student_id uuid not null,
+  out_on date not null default current_date,
+  due_on date,
+  returned_on date,
+  foreign key (school_id, book_id) references public.books (school_id, id) on delete cascade,
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create index if not exists loans_school on public.loans (school_id, returned_on);
+
+create table if not exists public.incidents (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid not null,
+  day date not null default current_date,
+  kind text not null check (char_length(kind) between 1 and 80),
+  details text check (char_length(details) <= 2000),
+  action text check (char_length(action) <= 500),
+  reported_by uuid,
+  created_at timestamptz not null default now(),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create index if not exists incidents_student on public.incidents (school_id, student_id);
+
+-- Student / parent portal sign-in. No policies: only the portal functions below can read these.
+create table if not exists public.portal_access (
+  student_id uuid primary key,
+  school_id uuid not null references public.schools on delete cascade,
+  pin_hash text not null,
+  fails int not null default 0,
+  locked_until timestamptz,
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create table if not exists public.portal_sessions (
+  token_hash text primary key,
+  student_id uuid not null references public.students on delete cascade,
+  expires_at timestamptz not null default now() + interval '30 days'
+);
+create index if not exists portal_sessions_student on public.portal_sessions (student_id);
+
+-- Who changed important records, and when.
+create table if not exists public.audit (
+  id bigint generated always as identity primary key,
+  school_id uuid not null references public.schools on delete cascade,
+  user_id uuid,
+  tbl text not null,
+  op text not null,
+  row_id text,
+  at timestamptz not null default now()
+);
+create index if not exists audit_school on public.audit (school_id, at);
+
+-- ───────────────────────────── Helpers ─────────────────────────────
+
+-- The schools the signed-in person belongs to, optionally only where they hold one of the given roles.
+create or replace function private.mine(variadic roles text[] default '{}')
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select school_id from public.members
+  where user_id = (select auth.uid()) and (cardinality(roles) = 0 or role = any (roles));
+$$;
+
+create or replace function private.need(p_school uuid, variadic roles text[] default '{}')
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from private.mine(variadic roles) s where s = p_school) then
+    raise exception 'not_allowed';
+  end if;
+end $$;
+
+create or replace function private.short_code(n int)
+returns text language sql volatile set search_path = '' as $$
+  -- Letters and digits that are hard to mix up when read off paper (no 0/O, 1/I).
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + (get_byte(b, i) % 32), 1), '')
+  from (select extensions.gen_random_bytes(n) as b) x, generate_series(0, n - 1) i;
+$$;
+
+-- Fills in numbers the server must own: student number, receipt number, document serial + check code.
+create or replace function private.stamp() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  if tg_table_name = 'students' then
+    if coalesce(btrim(new.student_no), '') = '' then
+      update public.schools set student_seq = student_seq + 1 where id = new.school_id returning student_seq into n;
+      new.student_no := to_char(now(), 'YY') || '-' || lpad(n::text, 4, '0');
+    end if;
+  elsif tg_table_name = 'payments' then
+    update public.schools set receipt_seq = receipt_seq + 1 where id = new.school_id returning receipt_seq into n;
+    new.receipt_no := n;
+    new.recorded_by := (select auth.uid());
+    new.voided := false;
+    new.void_reason := null;
+  elsif tg_table_name = 'documents' then
+    update public.schools set doc_seq = doc_seq + 1 where id = new.school_id returning doc_seq into n;
+    new.serial := n;
+    new.code := private.short_code(12);
+    new.issued_by := (select auth.uid());
+    new.revoked := false;
+  elsif tg_table_name = 'incidents' then
+    new.reported_by := (select auth.uid());
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists stamp on public.students;
+create trigger stamp before insert on public.students for each row execute function private.stamp();
+drop trigger if exists stamp on public.payments;
+create trigger stamp before insert on public.payments for each row execute function private.stamp();
+drop trigger if exists stamp on public.documents;
+create trigger stamp before insert on public.documents for each row execute function private.stamp();
+drop trigger if exists stamp on public.incidents;
+create trigger stamp before insert on public.incidents for each row execute function private.stamp();
+
+create or replace function private.log() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare r record;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  -- Skip when the whole school is being removed.
+  if exists (select 1 from public.schools where id = r.school_id) then
+    insert into public.audit (school_id, user_id, tbl, op, row_id)
+    values (r.school_id, (select auth.uid()), tg_table_name, lower(tg_op),
+            coalesce(to_jsonb(r) ->> 'id', to_jsonb(r) ->> 'user_id'));
+  end if;
+  return null;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments'] loop
+    execute format('drop trigger if exists log on public.%I', t);
+    execute format('create trigger log after insert or update or delete on public.%I for each row execute function private.log()', t);
+  end loop;
+end $$;
+
+-- ───────────────────────────── Row Level Security ─────────────────────────────
+
+do $$
+declare
+  t text; r record;
+  spec text[][] := array[
+    -- table,            who can read,                   who can add / change / delete   ('' = any member of the school)
+    ['years',            '',                             'admin,registrar'],
+    ['classes',          '',                             'admin,registrar'],
+    ['students',         '',                             'admin,registrar'],
+    ['student_photos',   '',                             'admin,registrar'],
+    ['student_health',   'admin,registrar,nurse',        'admin,registrar,nurse'],
+    ['staff',            'admin,registrar,bursar',       'admin'],
+    ['payslips',         'admin,bursar',                 'admin,bursar'],
+    ['subjects',         '',                             'admin,registrar'],
+    ['course_regs',      '',                             'admin,registrar'],
+    ['attendance',       '',                             'admin,registrar,teacher'],
+    ['fee_items',        '',                             'admin,bursar'],
+    ['fee_adjustments',  'admin,bursar,registrar',       'admin,bursar'],
+    ['applications',     'admin,registrar',              'admin,registrar'],
+    ['announcements',    '',                             'admin,registrar'],
+    ['timetable',        '',                             'admin,registrar'],
+    ['books',            '',                             'admin,librarian'],
+    ['loans',            '',                             'admin,librarian']
+  ];
+  i int; rd text; wr text;
+begin
+  -- Lock everything first.
+  for r in select tablename from pg_tables where schemaname = 'public' loop
+    execute format('alter table public.%I enable row level security', r.tablename);
+    execute format('revoke all on public.%I from anon, authenticated, public', r.tablename);
+  end loop;
+  for r in select policyname, tablename from pg_policies where schemaname = 'public' loop
+    execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+  end loop;
+
+  for i in 1 .. array_length(spec, 1) loop
+    t := spec[i][1];
+    rd := 'school_id in (select private.mine(variadic ' || quote_literal(string_to_array(nullif(spec[i][2], ''), ',')::text) || '::text[]))';
+    wr := 'school_id in (select private.mine(variadic ' || quote_literal(string_to_array(spec[i][3], ',')::text) || '::text[]))';
+    if spec[i][2] = '' then rd := 'school_id in (select private.mine())'; end if;
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('create policy read on public.%I for select to authenticated using (%s)', t, rd);
+    execute format('create policy add on public.%I for insert to authenticated with check (%s)', t, wr);
+    execute format('create policy change on public.%I for update to authenticated using (%s) with check (%s)', t, wr, wr);
+    execute format('create policy remove on public.%I for delete to authenticated using (%s)', t, wr);
+  end loop;
+end $$;
+
+-- Schools: members read; admins edit the profile columns only (never the counters).
+grant select on public.schools to authenticated;
+grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on)
+  on public.schools to authenticated;
+create policy read on public.schools for select to authenticated using (id in (select private.mine()));
+create policy change on public.schools for update to authenticated
+  using (id in (select private.mine('admin'))) with check (id in (select private.mine('admin')));
+
+-- Members: everyone in the school sees the team; an admin changes or removes OTHER people (never themself,
+-- so a school cannot end up with no admin by accident).
+grant select, delete on public.members to authenticated;
+grant update (role, name) on public.members to authenticated;
+create policy read on public.members for select to authenticated using (school_id in (select private.mine()));
+create policy change on public.members for update to authenticated
+  using (school_id in (select private.mine('admin')) and user_id <> (select auth.uid()))
+  with check (school_id in (select private.mine('admin')));
+create policy remove on public.members for delete to authenticated
+  using (school_id in (select private.mine('admin')) and user_id <> (select auth.uid()));
+
+grant select, delete on public.join_codes to authenticated;
+create policy read on public.join_codes for select to authenticated using (school_id in (select private.mine('admin')));
+create policy remove on public.join_codes for delete to authenticated using (school_id in (select private.mine('admin')));
+
+-- Scores: any staff member reads. Admin and registrar write all; a teacher writes only their own subjects,
+-- and a class sponsor writes for their class.
+grant select, insert, update, delete on public.scores to authenticated;
+create policy read on public.scores for select to authenticated using (school_id in (select private.mine()));
+create or replace function private.can_grade(p_school uuid, p_subject uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.mine('admin', 'registrar') s where s = p_school)
+      or exists (
+        select 1 from public.subjects su join public.classes c on c.id = su.class_id
+        where su.id = p_subject and su.school_id = p_school
+          and (su.teacher_id = (select auth.uid()) or c.sponsor_id = (select auth.uid()))
+          and exists (select 1 from private.mine() s where s = p_school));
+$$;
+create policy add on public.scores for insert to authenticated with check (private.can_grade(school_id, subject_id));
+create policy change on public.scores for update to authenticated
+  using (private.can_grade(school_id, subject_id)) with check (private.can_grade(school_id, subject_id));
+create policy remove on public.scores for delete to authenticated using (private.can_grade(school_id, subject_id));
+
+-- Payments: add only. Admin can void.
+grant select, insert on public.payments to authenticated;
+grant update (voided, void_reason) on public.payments to authenticated;
+create policy read on public.payments for select to authenticated
+  using (school_id in (select private.mine('admin', 'bursar', 'registrar')));
+create policy add on public.payments for insert to authenticated
+  with check (school_id in (select private.mine('admin', 'bursar')));
+create policy change on public.payments for update to authenticated
+  using (school_id in (select private.mine('admin'))) with check (school_id in (select private.mine('admin')));
+
+-- Documents: staff issue; nobody deletes; admin or registrar can cancel (revoke) one.
+grant select, insert on public.documents to authenticated;
+grant update (revoked) on public.documents to authenticated;
+create policy read on public.documents for select to authenticated using (school_id in (select private.mine()));
+create policy add on public.documents for insert to authenticated
+  with check (school_id in (select private.mine('admin', 'registrar', 'bursar', 'teacher')));
+create policy change on public.documents for update to authenticated
+  using (school_id in (select private.mine('admin', 'registrar')))
+  with check (school_id in (select private.mine('admin', 'registrar')));
+
+-- Discipline: teachers report and see their own reports; admin and registrar see and manage all.
+grant select, insert, update, delete on public.incidents to authenticated;
+create policy read on public.incidents for select to authenticated
+  using (school_id in (select private.mine('admin', 'registrar'))
+         or (reported_by = (select auth.uid()) and school_id in (select private.mine())));
+create policy add on public.incidents for insert to authenticated
+  with check (school_id in (select private.mine('admin', 'registrar', 'teacher')));
+create policy change on public.incidents for update to authenticated
+  using (school_id in (select private.mine('admin', 'registrar')))
+  with check (school_id in (select private.mine('admin', 'registrar')));
+create policy remove on public.incidents for delete to authenticated
+  using (school_id in (select private.mine('admin', 'registrar')));
+
+grant select on public.audit to authenticated;
+create policy read on public.audit for select to authenticated using (school_id in (select private.mine('admin')));
+
+grant usage on schema private to authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+
+-- ───────────────────────────── Functions for signed-in staff ─────────────────────────────
+
+create or replace function public.create_school(p_name text, p_code text, p_kind text, p_my_name text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := (select auth.uid()); s uuid; y int := extract(year from now()); m int := extract(month from now());
+begin
+  if me is null then raise exception 'not_signed_in'; end if;
+  if (select count(*) from public.members where user_id = me and role = 'admin') >= 5 then raise exception 'too_many_schools'; end if;
+  p_code := lower(btrim(p_code));
+  if exists (select 1 from public.schools where code = p_code) then raise exception 'code_taken'; end if;
+  insert into public.schools (name, code, kind) values (btrim(p_name), p_code, p_kind) returning id into s;
+  insert into public.members (school_id, user_id, role, name) values (s, me, 'admin', btrim(p_my_name));
+  insert into public.years (school_id, name, is_current)
+  values (s, case when m >= 7 then y || '/' || (y + 1) else (y - 1) || '/' || y end, true);
+  return s;
+end $$;
+
+create or replace function public.make_join_code(p_school uuid, p_role text, p_name text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare c text := private.short_code(8);
+begin
+  perform private.need(p_school, 'admin');
+  if (select count(*) from public.join_codes where school_id = p_school and used_by is null) >= 200 then raise exception 'too_many_codes'; end if;
+  insert into public.join_codes (code, school_id, role, name, created_by) values (c, p_school, p_role, btrim(p_name), (select auth.uid()));
+  return c;
+end $$;
+
+create or replace function public.join_school(p_code text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := (select auth.uid()); j public.join_codes;
+begin
+  if me is null then raise exception 'not_signed_in'; end if;
+  select * into j from public.join_codes
+  where code = upper(btrim(p_code)) and used_by is null and expires_at > now() for update;
+  if not found then raise exception 'bad_code'; end if;
+  if exists (select 1 from public.members where school_id = j.school_id and user_id = me) then raise exception 'already_member'; end if;
+  insert into public.members (school_id, user_id, role, name) values (j.school_id, me, j.role, j.name);
+  update public.join_codes set used_by = me where code = j.code;
+  return j.school_id;
+end $$;
+
+-- Start a new school year and (optionally) copy last year's classes and subjects into it, without students.
+create or replace function public.new_year(p_school uuid, p_name text, p_copy boolean)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare old_y uuid; y uuid; c record; nc uuid;
+begin
+  perform private.need(p_school, 'admin', 'registrar');
+  select id into old_y from public.years where school_id = p_school and is_current limit 1;
+  update public.years set is_current = false where school_id = p_school;
+  insert into public.years (school_id, name, is_current) values (p_school, btrim(p_name), true) returning id into y;
+  if p_copy and old_y is not null then
+    for c in select * from public.classes where school_id = p_school and year_id = old_y loop
+      insert into public.classes (school_id, year_id, name, sponsor_id, position)
+      values (p_school, y, c.name, c.sponsor_id, c.position) returning id into nc;
+      insert into public.subjects (school_id, class_id, name, teacher_id, credits, position)
+      select p_school, nc, name, teacher_id, credits, position from public.subjects where class_id = c.id;
+    end loop;
+  end if;
+  return y;
+end $$;
+
+create or replace function public.accept_application(p_id uuid, p_class uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare a public.applications; st uuid;
+begin
+  select * into a from public.applications where id = p_id for update;
+  if not found then raise exception 'not_found'; end if;
+  perform private.need(a.school_id, 'admin', 'registrar');
+  if a.status = 'accepted' then raise exception 'already_accepted'; end if;
+  insert into public.students (school_id, class_id, name, gender, dob, address, phone, guardian, guardian_phone, prev_school)
+  values (a.school_id, p_class, a.name, a.gender, a.dob, a.address, a.phone, a.guardian, a.guardian_phone, a.prev_school)
+  returning id into st;
+  update public.applications set status = 'accepted', student_id = st where id = p_id;
+  return st;
+end $$;
+
+-- What each student has been billed and has paid in one school year.
+create or replace function public.fee_balances(p_school uuid, p_year uuid)
+returns table (student_id uuid, billed numeric, paid numeric)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.need(p_school, 'admin', 'bursar', 'registrar');
+  return query
+  select s.id,
+    coalesce((select sum(f.amount) from public.fee_items f
+              where f.school_id = p_school and f.year_id = p_year and c.year_id = p_year
+                and (f.class_id is null or f.class_id = s.class_id)), 0)
+    + coalesce((select sum(a.amount) from public.fee_adjustments a where a.student_id = s.id and a.year_id = p_year), 0),
+    coalesce((select sum(p.amount) from public.payments p where p.student_id = s.id and p.year_id = p_year and not p.voided), 0)
+  from public.students s left join public.classes c on c.id = s.class_id
+  where s.school_id = p_school;
+end $$;
+
+create or replace function public.school_stats(p_school uuid)
+returns json language plpgsql stable security definer set search_path = '' as $$
+declare y uuid; money boolean;
+begin
+  perform private.need(p_school);
+  select id into y from public.years where school_id = p_school and is_current limit 1;
+  money := exists (select 1 from private.mine('admin', 'bursar') s where s = p_school);
+  return json_build_object(
+    'students', (select count(*) from public.students where school_id = p_school and status = 'active'),
+    'classes', (select count(*) from public.classes where school_id = p_school and year_id = y),
+    'team', (select count(*) from public.members where school_id = p_school),
+    'pending', (select count(*) from public.applications where school_id = p_school and status = 'pending'),
+    'present', (select count(*) from public.attendance where school_id = p_school and day = current_date and status in ('p', 'l')),
+    'absent', (select count(*) from public.attendance where school_id = p_school and day = current_date and status = 'a'),
+    'loans', (select count(*) from public.loans where school_id = p_school and returned_on is null),
+    'paid_month', case when money then (select coalesce(sum(amount), 0) from public.payments
+       where school_id = p_school and not voided and paid_on >= date_trunc('month', now())::date) end);
+end $$;
+
+-- Give a student (and their parent) a fresh 6-digit portal PIN. It is shown once; only a scrambled copy is kept.
+create or replace function public.set_portal_pin(p_student uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare s public.students; pin text;
+begin
+  select * into s from public.students where id = p_student;
+  if not found then raise exception 'not_found'; end if;
+  perform private.need(s.school_id, 'admin', 'registrar');
+  pin := lpad((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32)::bigint % 1000000)::text, 6, '0');
+  insert into public.portal_access (student_id, school_id, pin_hash)
+  values (s.id, s.school_id, extensions.crypt(pin, extensions.gen_salt('bf', 8)))
+  on conflict (student_id) do update set pin_hash = excluded.pin_hash, fails = 0, locked_until = null;
+  delete from public.portal_sessions where student_id = s.id;
+  return pin;
+end $$;
+
+-- ───────────────────────────── Functions for people with no staff login ─────────────────────────────
+
+create or replace function public.school_public(p_code text)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object('name', s.name, 'code', s.code, 'kind', s.kind, 'theme', s.theme, 'logo', s.logo,
+    'motto', s.motto, 'admissions_on', s.admissions_on, 'portal_on', s.portal_on,
+    'levels', (select coalesce(json_agg(c.name order by c.position, c.name), '[]'::json)
+               from public.classes c join public.years y on y.id = c.year_id and y.is_current where c.school_id = s.id))
+  from public.schools s where s.code = lower(btrim(p_code));
+$$;
+
+create or replace function public.submit_application(p_code text, p jsonb)
+returns text language plpgsql security definer set search_path = '' as $$
+declare s public.schools; r text := private.short_code(8);
+begin
+  select * into s from public.schools where code = lower(btrim(p_code));
+  if not found or not s.admissions_on then raise exception 'closed'; end if;
+  -- A simple brake so nobody can flood a school with fake applications.
+  if (select count(*) from public.applications where school_id = s.id and created_at > now() - interval '1 day') >= 500 then
+    raise exception 'busy';
+  end if;
+  if char_length(btrim(coalesce(p ->> 'name', ''))) < 2 then raise exception 'name_needed'; end if;
+  insert into public.applications (school_id, ref, name, gender, dob, applying_for, guardian, guardian_phone, phone, address, prev_school, note)
+  values (s.id, r, btrim(p ->> 'name'), nullif(p ->> 'gender', ''), nullif(p ->> 'dob', '')::date, nullif(p ->> 'applying_for', ''),
+          nullif(p ->> 'guardian', ''), nullif(p ->> 'guardian_phone', ''), nullif(p ->> 'phone', ''), nullif(p ->> 'address', ''),
+          nullif(p ->> 'prev_school', ''), nullif(p ->> 'note', ''));
+  return r;
+end $$;
+
+create or replace function public.application_status(p_code text, p_ref text)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object('name', a.name, 'status', a.status, 'applied', a.created_at::date)
+  from public.applications a join public.schools s on s.id = a.school_id
+  where s.code = lower(btrim(p_code)) and a.ref = upper(btrim(p_ref));
+$$;
+
+create or replace function public.verify_document(p_code text)
+returns json language sql stable security definer set search_path = '' as $$
+  select json_build_object('school', s.name, 'type', d.type, 'title', d.title, 'person', d.person,
+    'serial', d.serial, 'issued', d.issued_at::date, 'revoked', d.revoked)
+  from public.documents d join public.schools s on s.id = d.school_id
+  where d.code = upper(regexp_replace(p_code, '[^A-Za-z0-9]', '', 'g'));
+$$;
+
+-- School-wide brake on portal sign-ins. Student numbers are easy to guess, so trying one or two PINs on
+-- every student would slip past the per-student lock. More than 50 wrong tries in 15 minutes across one
+-- school pauses that school's portal sign-ins until the 15 minutes are up. Families already signed in stay in.
+-- No grants: only portal_login (security definer) touches it.
+create table if not exists private.portal_throttle (
+  school_id uuid primary key references public.schools on delete cascade,
+  fails int not null default 0,
+  window_start timestamptz not null default now()
+);
+
+-- Count one wrong portal try against a school (a fresh 15-minute window once the old one is over).
+create or replace function private.portal_fail(p_school uuid)
+returns void language sql security definer set search_path = '' as $$
+  insert into private.portal_throttle as t (school_id, fails, window_start)
+  select p_school, 1, now() where p_school is not null
+  on conflict (school_id) do update set
+    fails = case when t.window_start > now() - interval '15 minutes' then t.fails + 1 else 1 end,
+    window_start = case when t.window_start > now() - interval '15 minutes' then t.window_start else now() end;
+$$;
+
+-- Portal sign-in: school code + student number + PIN. Five wrong PINs lock the student out for 15 minutes.
+-- Returns a session key, or nothing when the details are wrong (the same answer for every kind of wrong).
+create or replace function public.portal_login(p_code text, p_no text, p_pin text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare a public.portal_access; tok text; sid uuid;
+begin
+  select id into sid from public.schools where code = lower(btrim(p_code)) and portal_on;
+  if sid is not null and exists (select 1 from private.portal_throttle
+      where school_id = sid and fails >= 50 and window_start > now() - interval '15 minutes') then
+    perform extensions.crypt(coalesce(p_pin, ''), extensions.gen_salt('bf', 8));
+    return null;
+  end if;
+  select pa.* into a from public.portal_access pa
+    join public.students st on st.id = pa.student_id
+    join public.schools s on s.id = st.school_id
+  where s.code = lower(btrim(p_code)) and s.portal_on and upper(st.student_no) = upper(btrim(p_no))
+  for update of pa;
+  if not found then
+    perform extensions.crypt(coalesce(p_pin, ''), extensions.gen_salt('bf', 8));  -- spend the same time either way
+    perform private.portal_fail(sid);
+    return null;
+  end if;
+  if a.locked_until is not null and a.locked_until > now() then return null; end if;
+  if a.pin_hash <> extensions.crypt(coalesce(p_pin, ''), a.pin_hash) then
+    perform private.portal_fail(sid);
+    update public.portal_access set fails = case when fails >= 4 then 0 else fails + 1 end,
+      locked_until = case when fails >= 4 then now() + interval '15 minutes' end
+    where student_id = a.student_id;
+    return null;
+  end if;
+  update public.portal_access set fails = 0, locked_until = null where student_id = a.student_id;
+  delete from public.portal_sessions where expires_at < now();
+  tok := encode(extensions.gen_random_bytes(24), 'hex');
+  insert into public.portal_sessions (token_hash, student_id) values (encode(sha256(tok::bytea), 'hex'), a.student_id);
+  return tok;
+end $$;
+
+create or replace function private.portal_student(p_token text)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select student_id from public.portal_sessions
+  where token_hash = encode(sha256(coalesce(p_token, '')::bytea), 'hex') and expires_at > now();
+$$;
+
+create or replace function public.portal_logout(p_token text)
+returns void language sql security definer set search_path = '' as $$
+  delete from public.portal_sessions where token_hash = encode(sha256(coalesce(p_token, '')::bytea), 'hex');
+$$;
+
+-- Everything the student / parent portal shows, in one trip (good for slow connections). Read only.
+create or replace function public.portal_data(p_token text)
+returns json language plpgsql stable security definer set search_path = '' as $$
+declare st public.students; s public.schools; y uuid;
+begin
+  select * into st from public.students where id = private.portal_student(p_token);
+  if not found then return null; end if;
+  select * into s from public.schools where id = st.school_id;
+  if not s.portal_on then return null; end if;
+  select year_id into y from public.classes where id = st.class_id;
+  return json_build_object(
+    'school', json_build_object('name', s.name, 'code', s.code, 'kind', s.kind, 'theme', s.theme, 'logo', s.logo,
+      'motto', s.motto, 'pass_mark', s.pass_mark, 'currency', s.currency),
+    'student', json_build_object('id', st.id, 'name', st.name, 'no', st.student_no, 'gender', st.gender, 'dob', st.dob,
+      'guardian', st.guardian, 'status', st.status),
+    'class', (select json_build_object('id', c.id, 'name', c.name, 'year', yr.name)
+              from public.classes c join public.years yr on yr.id = c.year_id where c.id = st.class_id),
+    'subjects', (select coalesce(json_agg(json_build_object('id', su.id, 'name', su.name, 'credits', su.credits,
+        'teacher', (select m.name from public.members m where m.school_id = su.school_id and m.user_id = su.teacher_id),
+        'registered', exists (select 1 from public.course_regs r where r.student_id = st.id and r.subject_id = su.id))
+        order by su.position, su.name), '[]'::json)
+      from public.subjects su where su.class_id = st.class_id),
+    'scores', (select coalesce(json_agg(json_build_object('sub', sc.subject_id, 'per', sc.period, 'v', sc.score)), '[]'::json)
+      from public.scores sc join public.subjects su on su.id = sc.subject_id
+      where sc.student_id = st.id and su.class_id = st.class_id),
+    'attendance', (select json_build_object(
+        'p', count(*) filter (where status = 'p'), 'a', count(*) filter (where status = 'a'),
+        'l', count(*) filter (where status = 'l'), 'e', count(*) filter (where status = 'e'),
+        'missed', coalesce(json_agg(json_build_object('day', day, 'status', status) order by day desc)
+                           filter (where status in ('a', 'l')), '[]'::json))
+      from public.attendance where student_id = st.id and class_id = st.class_id),
+    'fees', json_build_object(
+      'items', (select coalesce(json_agg(json_build_object('name', f.name, 'amount', f.amount) order by f.name), '[]'::json)
+        from public.fee_items f where f.school_id = s.id and f.year_id = y and (f.class_id is null or f.class_id = st.class_id)),
+      'adjustments', (select coalesce(json_agg(json_build_object('name', a.reason, 'amount', a.amount)), '[]'::json)
+        from public.fee_adjustments a where a.student_id = st.id and a.year_id = y),
+      'payments', (select coalesce(json_agg(json_build_object('amount', p.amount, 'day', p.paid_on, 'receipt', p.receipt_no,
+          'method', p.method) order by p.paid_on desc), '[]'::json)
+        from public.payments p where p.student_id = st.id and p.year_id = y and not p.voided)),
+    'notices', (select coalesce(json_agg(json_build_object('title', n.title, 'body', n.body, 'day', n.created_at::date)
+        order by n.created_at desc), '[]'::json)
+      from (select * from public.announcements where school_id = s.id and audience in ('all', 'students')
+            order by created_at desc limit 20) n),
+    'timetable', (select coalesce(json_agg(json_build_object('dow', t.dow, 'starts', to_char(t.starts, 'HH24:MI'),
+        'ends', to_char(t.ends, 'HH24:MI'),
+        'what', coalesce((select su.name from public.subjects su where su.id = t.subject_id), t.label)) order by t.dow, t.starts), '[]'::json)
+      from public.timetable t where t.class_id = st.class_id),
+    'documents', (select coalesce(json_agg(json_build_object('title', d.title, 'code', d.code, 'day', d.issued_at::date)
+        order by d.issued_at desc), '[]'::json)
+      from public.documents d where d.student_id = st.id and not d.revoked));
+end $$;
+
+-- University: a student signs up for, or drops, a course offered to their programme.
+create or replace function public.portal_register(p_token text, p_subject uuid, p_on boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare st public.students;
+begin
+  select * into st from public.students where id = private.portal_student(p_token);
+  if not found then raise exception 'not_signed_in'; end if;
+  if not exists (select 1 from public.schools where id = st.school_id and kind = 'university' and portal_on) then raise exception 'not_allowed'; end if;
+  if not exists (select 1 from public.subjects where id = p_subject and class_id = st.class_id) then raise exception 'not_found'; end if;
+  if p_on then
+    insert into public.course_regs (school_id, student_id, subject_id) values (st.school_id, st.id, p_subject) on conflict do nothing;
+  else
+    if exists (select 1 from public.scores where student_id = st.id and subject_id = p_subject) then raise exception 'has_grades'; end if;
+    delete from public.course_regs where student_id = st.id and subject_id = p_subject;
+  end if;
+end $$;
+
+-- Who may call what.
+revoke all on all functions in schema public from public, anon, authenticated;
+grant execute on function
+  public.create_school(text, text, text, text), public.make_join_code(uuid, text, text), public.join_school(text),
+  public.new_year(uuid, text, boolean), public.accept_application(uuid, uuid), public.fee_balances(uuid, uuid),
+  public.school_stats(uuid), public.set_portal_pin(uuid)
+  to authenticated;
+grant execute on function
+  public.school_public(text), public.submit_application(text, jsonb), public.application_status(text, text),
+  public.verify_document(text), public.portal_login(text, text, text), public.portal_logout(text),
+  public.portal_data(text), public.portal_register(text, uuid, boolean)
+  to anon, authenticated;
+
+-- Helpers in the private schema: only the two used inside row rules are callable; everything else
+-- (portal sessions, the sign-in brake) runs only from inside the functions above. Done last so it
+-- also covers helpers created further down on a first run.
+revoke all on all functions in schema private from public, anon, authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+revoke all on all tables in schema private from public, anon, authenticated;
