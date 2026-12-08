@@ -15,6 +15,8 @@ const MESSAGES = {
   closed: "This school is not taking applications online right now.",
   busy: "The school has received a lot of applications today. Please try again tomorrow.",
   name_needed: "Please enter the full name.",
+  has_classes: "This school year already has classes, so a ready-made set can't be added on top. Add or edit classes one by one instead.",
+  bad_starter: "That ready-made set is not valid.",
   has_grades: "This course already has grades, so it can't be dropped here. Ask the registrar.",
   too_many_codes: "Too many unused join codes. Delete some first.",
 };
