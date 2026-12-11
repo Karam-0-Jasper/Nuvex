@@ -36,6 +36,8 @@ export function themeParts(n) {
   return { id, palette, font, shape, dark, name: `${palette.name} · ${font.name} · ${shape.name} · ${dark ? "Dark" : "Light"}` };
 }
 export const themeId = (p, f, s, dark) => p + f * 25 + s * 100 + (dark ? 500 : 0);
+/** The school's look with this phone's own light/dark choice on top ("" = keep the school's choice). */
+export const withMode = (n, mode) => { const id = themeParts(n).id; return mode ? (id % 500) + (mode === "dark" ? 500 : 0) : id; };
 
 function hslToRgb(h, s, l) {
   s /= 100; l /= 100;
@@ -72,6 +74,7 @@ export function applyTheme(n, el = document.documentElement) {
   const vars = themeVars(n);
   for (const k in vars) el.style.setProperty(k, vars[k]);
   el.dataset.shape = themeParts(n).shape.id;
+  el.dataset.mode = themeParts(n).dark ? "dark" : "light";
   if (el === document.documentElement) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeParts(n).shape.id === "bold" ? vars["--pri"] : vars["--bg"]);
   }

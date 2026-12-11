@@ -79,3 +79,14 @@ export const fileSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" 
 export const route = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
 export const go = (path) => { location.hash = "#/" + path; };
 export const appUrl = (path) => location.origin + location.pathname + "#/" + path;
+
+/** "now", "5m", "3h", "2d", then a short date: how long ago, the way social feeds show it. */
+export function ago(ts) {
+  const s = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (!(s >= 0)) return shortDate(ts);
+  if (s < 60) return "now";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  if (s < 7 * 86400) return Math.floor(s / 86400) + "d";
+  return shortDate(ts);
+}
