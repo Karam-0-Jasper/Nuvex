@@ -57,7 +57,7 @@ export default function Home() {
 
   return (
     <section className="feed" aria-label="Notices">
-      {waiting.map(([path, text]) => <a key={path} className="nudge" href={"#/" + path}><span>{text}</span><span aria-hidden="true">›</span></a>)}
+      {waiting.map(([path, text]) => <a key={path} className="nudge iri" href={"#/" + path}><span>{text}</span><span aria-hidden="true">›</span></a>)}
       {first.stale ? <p className="feed-note warn">No connection: showing the last saved copy.</p> : null}
       {first.error && first.data == null ? <p className="feed-note bad-ink" role="alert">{first.error} <button className="link" onClick={first.reload}>Try again</button></p> : null}
       {first.data == null && !first.error ? <p className="feed-note">Loading…</p> : null}
@@ -101,7 +101,7 @@ function Post({ n, school }) {
   const [open, setOpen] = useState(false);
   const long = n.body.length > 280 || n.body.split("\n").length > 6;
   return (
-    <article className="post">
+    <article className="post iri">
       <span className="post-mark" aria-hidden="true">{school.logo ? <img src={school.logo} alt="" /> : school.name[0]}</span>
       <div className="post-m">
         <header className="post-top">
