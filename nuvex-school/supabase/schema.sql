@@ -361,6 +361,35 @@ create table if not exists public.incidents (
 );
 create index if not exists incidents_student on public.incidents (school_id, student_id);
 
+-- How much file storage each school may use. Only the people running Nuvex change it (in SQL), not school admins.
+alter table public.schools add column if not exists files_quota_mb int not null default 1024 check (files_quota_mb >= 0);
+
+-- Scanned papers and other files: birth certificates, old report cards, contracts, diplomas…
+-- The file itself sits in Supabase Storage (private bucket "school-files", at "<school id>/<random id>.<ext>").
+-- This row says whose it is, so the same privacy rules decide who may open it. Each file belongs to exactly one
+-- student or one staff member. A student or staff member who still has files can't be deleted (no lost papers).
+create table if not exists public.files (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid,
+  staff_id uuid,
+  kind text not null check (kind in ('birth_certificate', 'past_results', 'transcript', 'transfer_letter', 'exam_result',
+    'id_document', 'medical', 'photo', 'letter', 'cv', 'qualification', 'contract', 'other')),
+  title text not null check (char_length(title) between 1 and 160),
+  path text not null unique check (
+    split_part(path, '/', 1) = school_id::text
+    and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$'),
+  mime text check (char_length(mime) <= 80),
+  bytes bigint not null default 0 check (bytes >= 0),
+  uploaded_by uuid,
+  created_at timestamptz not null default now(),
+  check ((student_id is null) <> (staff_id is null)),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete restrict,
+  foreign key (school_id, staff_id) references public.staff (school_id, id) on delete restrict
+);
+create index if not exists files_student on public.files (school_id, student_id);
+create index if not exists files_staff on public.files (school_id, staff_id);
+
 -- Student / parent portal sign-in. No policies: only the portal functions below can read these.
 create table if not exists public.portal_access (
   student_id uuid primary key,
@@ -437,6 +466,20 @@ begin
     new.revoked := false;
   elsif tg_table_name = 'incidents' then
     new.reported_by := (select auth.uid());
+  elsif tg_table_name = 'files' then
+    new.uploaded_by := (select auth.uid());
+    new.created_at := now();
+    -- Size and type come from what was really uploaded, not from what the phone says.
+    new.bytes := coalesce((select (o.metadata ->> 'size')::bigint from storage.objects o
+                           where o.bucket_id = 'school-files' and o.name = new.path), new.bytes);
+    new.mime := coalesce((select o.metadata ->> 'mimetype' from storage.objects o
+                          where o.bucket_id = 'school-files' and o.name = new.path), new.mime);
+    -- Lock the school row so two uploads at the same moment can't both slip under the limit.
+    perform 1 from public.schools where id = new.school_id for update;
+    if (select coalesce(sum(bytes), 0) from public.files where school_id = new.school_id) + new.bytes
+       > (select files_quota_mb from public.schools where id = new.school_id)::bigint * 1048576 then
+      raise exception 'storage_full';
+    end if;
   end if;
   return new;
 end $$;
@@ -449,6 +492,8 @@ drop trigger if exists stamp on public.documents;
 create trigger stamp before insert on public.documents for each row execute function private.stamp();
 drop trigger if exists stamp on public.incidents;
 create trigger stamp before insert on public.incidents for each row execute function private.stamp();
+drop trigger if exists stamp on public.files;
+create trigger stamp before insert on public.files for each row execute function private.stamp();
 
 create or replace function private.log() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -467,7 +512,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments'] loop
+  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments', 'files'] loop
     execute format('drop trigger if exists log on public.%I', t);
     execute format('create trigger log after insert or update or delete on public.%I for each row execute function private.log()', t);
   end loop;
@@ -596,11 +641,64 @@ create policy change on public.incidents for update to authenticated
 create policy remove on public.incidents for delete to authenticated
   using (school_id in (select private.mine('admin', 'registrar')));
 
+-- Files: student papers → admin and registrar; medical papers → also the nurse; staff papers → admin only.
+-- Teachers never see scanned files.
+create or replace function private.file_ok(p_school uuid, p_staff uuid, p_kind text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.mine(variadic case
+      when p_staff is not null then array['admin']
+      when p_kind = 'medical' then array['admin', 'registrar', 'nurse']
+      else array['admin', 'registrar'] end) s where s = p_school);
+$$;
+-- True when the signed-in person uploaded this storage object themself.
+create or replace function private.file_uploaded(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from storage.objects o
+                 where o.bucket_id = 'school-files' and o.name = p_path and o.owner_id = (select auth.uid())::text);
+$$;
+-- True when a storage object already has its row in public.files (whoever may see it).
+create or replace function private.file_linked(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.files where path = p_path);
+$$;
+grant select, insert, delete on public.files to authenticated;
+grant update (title, kind) on public.files to authenticated;
+create policy read on public.files for select to authenticated using (private.file_ok(school_id, staff_id, kind));
+create policy add on public.files for insert to authenticated
+  with check (private.file_ok(school_id, staff_id, kind) and private.file_uploaded(path));
+create policy change on public.files for update to authenticated
+  using (private.file_ok(school_id, staff_id, kind)) with check (private.file_ok(school_id, staff_id, kind));
+create policy remove on public.files for delete to authenticated using (private.file_ok(school_id, staff_id, kind));
+
+-- The storage bucket: private, 10 MB per file, pictures and PDFs only.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('school-files', 'school-files', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- Upload: only into a folder named after a school where you are admin, registrar or nurse.
+-- Open / delete: files whose row you are allowed to see, plus your own upload that never got its row
+-- (so the app can clean up after a failed save).
+drop policy if exists "school files: upload" on storage.objects;
+create policy "school files: upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'school-files'
+              and (storage.foldername(name))[1] in (select s::text from private.mine('admin', 'registrar', 'nurse') s));
+drop policy if exists "school files: open" on storage.objects;
+create policy "school files: open" on storage.objects for select to authenticated
+  using (bucket_id = 'school-files'
+         and (name in (select f.path from public.files f)
+              or (owner_id = (select auth.uid())::text and not private.file_linked(name))));
+drop policy if exists "school files: remove" on storage.objects;
+create policy "school files: remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'school-files'
+         and (name in (select f.path from public.files f)
+              or (owner_id = (select auth.uid())::text and not private.file_linked(name))));
+
 grant select on public.audit to authenticated;
 create policy read on public.audit for select to authenticated using (school_id in (select private.mine('admin')));
 
 grant usage on schema private to authenticated;
-grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
+  private.file_uploaded(text), private.file_linked(text) to authenticated;
 
 -- ───────────────────────────── Functions for signed-in staff ─────────────────────────────
 
@@ -954,5 +1052,6 @@ grant execute on function
 -- (portal sessions, the sign-in brake) runs only from inside the functions above. Done last so it
 -- also covers helpers created further down on a first run.
 revoke all on all functions in schema private from public, anon, authenticated;
-grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
+  private.file_uploaded(text), private.file_linked(text) to authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;

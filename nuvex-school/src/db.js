@@ -19,6 +19,7 @@ const MESSAGES = {
   bad_starter: "That ready-made set is not valid.",
   has_grades: "This course already has grades, so it can't be dropped here. Ask the registrar.",
   too_many_codes: "Too many unused join codes. Delete some first.",
+  storage_full: "This school has used all its file space. Delete old files, or ask Nuvex for more space.",
 };
 
 export function friendly(e) {
@@ -35,6 +36,8 @@ export function friendly(e) {
   if (/already registered/i.test(raw)) return "That email already has a login. Sign in instead.";
   if (/Email not confirmed/i.test(raw)) return "Open the link we emailed you first, then sign in.";
   if (/Password should be/i.test(raw)) return "Use a password of at least 8 characters.";
+  if (/exceeded the maximum allowed size|Payload too large/i.test(raw)) return "That file is too big. The limit is 10 MB.";
+  if (/mime type .* is not supported|invalid_mime_type/i.test(raw)) return "Only pictures (JPG, PNG) and PDF files can be saved.";
   if (/rate limit|too many/i.test(raw)) return "Too many tries. Wait a minute and try again.";
   return raw;
 }

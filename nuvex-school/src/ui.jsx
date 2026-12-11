@@ -165,9 +165,10 @@ export function Row({ title, sub, right, onClick, href, lead }) {
 /**
  * A whole add / edit / delete screen for one simple table, scoped to the current school.
  * props: table, cacheKey, fields, title(row), sub(row), right(row), order, canWrite, addLabel, emptyText,
- *        defaults, filter(query) → query, search(row) → text, toRow(values) → extra columns
+ *        defaults, filter(query) → query, search(row) → text, toRow(values) → extra columns,
+ *        extra(row) → more to show under the form when editing a saved row
  */
-export function Crud({ table, cacheKey, fields, title, sub, right, order = "name", asc = true, canWrite, addLabel = "Add", emptyText, defaults, filter, noun = "record", searchable = true, limit = 1000, after }) {
+export function Crud({ table, cacheKey, fields, title, sub, right, order = "name", asc = true, canWrite, addLabel = "Add", emptyText, defaults, filter, noun = "record", searchable = true, limit = 1000, after, extra }) {
   const { school } = useSchool();
   const key = `${school.id}:${cacheKey || table}`;
   const q = useLoad(key, () => {
@@ -205,6 +206,7 @@ export function Crud({ table, cacheKey, fields, title, sub, right, order = "name
       {edit ? (
         <Sheet title={edit.id ? `Edit ${noun}` : `New ${noun}`} onClose={() => setEdit(null)}>
           <Form fields={fields} initial={edit} onSubmit={save} onDelete={edit.id ? remove : undefined} />
+          {edit.id && extra ? extra(edit) : null}
         </Sheet>
       ) : null}
     </>

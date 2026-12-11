@@ -3,6 +3,7 @@ import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Avatar, Empty, Field, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, feeSummary, STUDENT_FIELDS, useClasses } from "../data.js";
 import { averages, colsFor, cellValue, gpa, scoreMap } from "../grades.js";
+import Files from "../files.jsx";
 import { appUrl, downloadCsv, GENDER, go, longDate, money, shortDate, shrinkImage, today } from "../util.js";
 
 const STATUS_TONE = { active: "", suspended: "warn", graduated: "good", left: "mute" };
@@ -111,7 +112,7 @@ export function StudentPage({ id, tab = "profile" }) {
   const photo = useLoad(`${school.id}:photo:${id}`, async () => (await run(from("student_photos").select("data").eq("student_id", id)))[0]?.data || "");
   const st = q.data;
   const tabs = [["profile", "Profile"], ["grades", "Grades"], can("admin", "bursar", "registrar") && ["fees", "Fees"], ["attendance", "Attendance"],
-    can("admin", "registrar", "teacher") && ["conduct", "Conduct"], can("admin", "registrar", "nurse") && ["health", "Health"], can("admin", "registrar") && ["portal", "Portal"]].filter(Boolean);
+    can("admin", "registrar", "teacher") && ["conduct", "Conduct"], can("admin", "registrar", "nurse") && ["health", "Health"], can("admin", "registrar", "nurse") && ["files", "Files"], can("admin", "registrar") && ["portal", "Portal"]].filter(Boolean);
   if (!st) return <Page title="Student" back="students"><Status q={q} /></Page>;
   const cls = classes.data?.find((c) => c.id === st.class_id);
   return (
@@ -123,6 +124,7 @@ export function StudentPage({ id, tab = "profile" }) {
       {tab === "attendance" ? <StudentAttendance st={st} /> : null}
       {tab === "conduct" ? <Conduct st={st} /> : null}
       {tab === "health" ? <Health st={st} /> : null}
+      {tab === "files" ? <Files studentId={st.id} /> : null}
       {tab === "portal" ? <PortalAccess st={st} /> : null}
     </Page>
   );
@@ -166,7 +168,7 @@ function Profile({ st, photo, reload, opts, cls }) {
           <Form fields={STUDENT_FIELDS(opts)} initial={st} deleteLabel="Delete student"
             onSubmit={async (v) => { await run(from("students").update(v).eq("id", st.id)); refresh(`${school.id}:students`); setEdit(false); reload(); }}
             onDelete={async () => { await run(from("students").delete().eq("id", st.id)); refresh(`${school.id}:students`, `${school.id}:stats`); go("students"); }}>
-            <p className="field-h">Deleting removes this student's grades and attendance too. It is refused if they have payments on record; set the status to “Left the school” instead.</p>
+            <p className="field-h">Deleting removes this student's grades and attendance too. It is refused if they have payments or scanned files on record; set the status to “Left the school” instead.</p>
           </Form>
         </Sheet>
       ) : null}
