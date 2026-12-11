@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { configured, supabase } from "./supabase.js";
 import { APP_NAME, ROLES } from "./config.js";
 import { forgetAll, from, run, useLoad, useOutbox } from "./db.js";
-import { applyTheme, themeParts, withMode } from "./themes.js";
+import { applyTheme, withMode } from "./themes.js";
 import { go, route, words } from "./util.js";
 import { SchoolCtx, useSchool } from "./ui.jsx";
 import Auth, { NewPassword } from "./screens/Auth.jsx";
@@ -30,6 +30,18 @@ const Apply = lazy(() => import("./screens/Public.jsx").then((m) => ({ default: 
 const Verify = lazy(() => import("./screens/Public.jsx").then((m) => ({ default: m.Verify })));
 const Wait = () => <main className="center"><p className="note">Loading…</p></main>;
 const Load = ({ children }) => <Suspense fallback={<p className="note">Loading…</p>}>{children}</Suspense>;
+
+function useSystemDark() {
+  const q = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const [d, setD] = useState(() => Boolean(q?.matches));
+  useEffect(() => {
+    if (!q) return;
+    const f = (e) => setD(e.matches);
+    q.addEventListener?.("change", f);
+    return () => q.removeEventListener?.("change", f);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return d;
+}
 
 function useRoute() {
   const [r, setR] = useState(route);
@@ -95,15 +107,17 @@ function Signed({ session, r }) {
   const school = active?.school;
   const years = useLoad(school ? `${school.id}:years` : null, () => run(from("years").select("*").eq("school_id", school.id).order("name", { ascending: false })));
 
-  // Light or dark is this phone's own choice ("" = follow the school's look). Colours, letters and shape stay the school's.
+  // Pure white or pure black is this phone's own choice; until it is made, it follows the phone's own setting.
+  // The school's accent colour, letters and corners stay; the 1,000 looks still shape printed papers and public pages.
   const [mode, setModeState] = useState(() => localStorage.getItem("ns.mode") || "");
-  const dark = school ? themeParts(withMode(school.theme, mode)).dark : false;
+  const sysDark = useSystemDark();
+  const dark = mode ? mode === "dark" : sysDark;
   const toggleMode = useCallback(() => {
     const next = dark ? "light" : "dark";
     try { localStorage.setItem("ns.mode", next); } catch { /* private mode: still works until reload */ }
     setModeState(next);
   }, [dark]);
-  useEffect(() => { if (school) applyTheme(withMode(school.theme, mode)); }, [school?.theme, school?.id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (school) applyTheme(withMode(school.theme, dark ? "dark" : "light"), undefined, { pure: true }); }, [school?.theme, school?.id, dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx = useMemo(() => {
     if (!school) return null;
@@ -139,6 +153,7 @@ const NAV = [
   ["students", "Students", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0z"],
   ["classes", "Classes", "M4 5h16v3H4zm0 5h16v3H4zm0 5h16v3H4z"],
   ["fees", "Fees", "M3 6h18v12H3zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  ["documents", "Templates", "M6 2h9l5 5v15H6zM8 4v16h10V8h-4V4zm2 7h6v1.6h-6zm0 3.6h6v1.6h-6z"],
   ["more", "More", "M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
 ];
 
@@ -192,7 +207,7 @@ function Shell({ r }) {
       <nav className="nav" aria-label="Main">
         {nav.map(([path, label, d]) => (
           <a key={path} href={"#/" + path} className={"nav-i" + (section === path ? " is-on" : "")} aria-current={section === path ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={d} fill="currentColor" /></svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={d} fill="currentColor" fillRule="evenodd" /></svg>
             <span>{label}</span>
           </a>
         ))}
@@ -205,7 +220,6 @@ function More() {
   const { can, role, myName, school, schools, pick, addSchool, me } = useSchool();
   const items = [
     can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
-    ["documents", "Documents", "Report cards, transcripts, ID cards, letters, receipts"],
     can("admin", "registrar", "teacher") && ["exams", "Exams", "Exam timetables, exam cards, seating lists, WAEC list"],
     can("admin", "registrar", "bursar") && ["staff", "Staff & payroll", "Staff records and payslips"],
     ["library", "Library", "Books and who has them"],
