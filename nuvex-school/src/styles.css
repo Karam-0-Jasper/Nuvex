@@ -374,3 +374,22 @@ a.row:active, button.row:active { background: var(--tint); }
   .feed > .card { animation: rise 0.28s ease-out both; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 }
+
+/* Exam card: two to an A4 page */
+.excard { width: 178mm; min-height: 128mm; border: 1.5px solid var(--doc-accent); border-radius: 3mm; overflow: hidden; background: #fff; color: #111; display: flex; flex-direction: column; gap: 3mm; font-size: 10pt; break-inside: avoid; padding-bottom: 3mm; }
+.excard header { display: flex; align-items: center; gap: 3mm; padding: 3mm 4mm; background: var(--doc-accent); color: var(--doc-on); }
+.excard header img { width: 11mm; height: 11mm; object-fit: contain; background: #fff; border-radius: 1mm; }
+.excard header div { display: grid; }
+.excard header strong { font-size: 13pt; }
+.excard header span { font-size: 9pt; letter-spacing: 0.04em; }
+.excard-b { display: flex; gap: 4mm; padding: 0 4mm; }
+.excard-b dl { margin: 0; display: grid; gap: 1mm; align-content: start; }
+.excard-b dl div { display: flex; gap: 2mm; }
+.excard-b dt { width: 22mm; color: #555; }
+.excard-b dd { margin: 0; }
+.excard .doc-t { width: auto; margin: 0 4mm; }
+.doc-t.is-small { font-size: 8.5pt; }
+.doc-t.is-small th, .doc-t.is-small td { padding: 0.8mm 1.5mm; }
+.excard footer { margin-top: auto; display: flex; justify-content: space-between; align-items: end; gap: 4mm; padding: 0 4mm; font-size: 8pt; color: #444; }
+.excard-sign { min-width: 45mm; border-top: 1px solid #333; padding-top: 1mm; text-align: center; }
+@media print { .print-only:has(.excard) { padding: 10mm 16mm; gap: 8mm; } }

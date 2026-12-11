@@ -21,6 +21,8 @@ Works for **high schools** (Liberian report card: six marking periods + two seme
 | Library | Books, copies, who borrowed what, late returns. |
 | Discipline | Conduct reports per student. Teachers see only their own reports. |
 | Health | Blood group, allergies, conditions, emergency contact. Only admin, registrar and nurse can see it. |
+| Exams | Exam periods with their papers (class, subject, day, time, room, invigilator). Rooms and seat counts; seats are handed out automatically with classes taking turns so neighbours sit different papers. Prints: full timetable for the staff room, one timetable per class, exam cards (photo, seat, papers, two per page, optionally only for students who have paid all fees), seating & attendance list per room. Downloads a WAEC candidate list (CSV) per class. |
+| Home | One scrolling feed of glass cards: today's numbers and shortcuts, things waiting, then every notice. Light/dark switch per phone in the top bar. |
 | Scanned files | Birth certificates, old report cards, transcripts, WAEC results, ID papers, medical papers (per student); contracts, CVs, diplomas (per staff member). Take a photo of each page or pick a PDF. Photos are shrunk on the phone (about 2000 pixels, a few hundred KB). Student files: admin and registrar; medical papers also the nurse; staff files: admin only. Teachers never see them. |
 | Notices | Announcements for everyone, staff only, or students and parents. |
 | Logins & roles | Admin, registrar, teacher, bursar, librarian, nurse. People join with a one-time 8-letter code. Audit log of changes to important records. |

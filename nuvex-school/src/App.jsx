@@ -21,6 +21,8 @@ const Staff = lazy(() => import("./screens/Staff.jsx"));
 const Library = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Library })));
 const Notices = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Notices })));
 const Discipline = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Discipline })));
+const Exams = lazy(() => import("./screens/Exams.jsx"));
+const ExamPage = lazy(() => import("./screens/Exams.jsx").then((m) => ({ default: m.ExamPage })));
 const Settings = lazy(() => import("./screens/Settings.jsx"));
 const Team = lazy(() => import("./screens/Settings.jsx").then((m) => ({ default: m.Team })));
 const Portal = lazy(() => import("./screens/Portal.jsx"));
@@ -156,6 +158,8 @@ function Shell({ r }) {
   else if (top === "fees") screen = <Fees tab={r[1]} />;
   else if (top === "admissions") screen = <Admissions />;
   else if (top === "documents") screen = <Documents />;
+  else if (top === "exams") screen = <Exams />;
+  else if (top === "exam") screen = <ExamPage id={r[1]} tab={r[2]} />;
   else if (top === "staff") screen = <Staff tab={r[1]} />;
   else if (top === "library") screen = <Library tab={r[1]} />;
   else if (top === "notices") screen = <Notices />;
@@ -202,6 +206,7 @@ function More() {
   const items = [
     can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
     ["documents", "Documents", "Report cards, transcripts, ID cards, letters, receipts"],
+    can("admin", "registrar", "teacher") && ["exams", "Exams", "Exam timetables, exam cards, seating lists, WAEC list"],
     can("admin", "registrar", "bursar") && ["staff", "Staff & payroll", "Staff records and payslips"],
     ["library", "Library", "Books and who has them"],
     ["notices", "Notices", "Announcements for staff, students and parents"],

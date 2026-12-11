@@ -361,6 +361,44 @@ create table if not exists public.incidents (
 );
 create index if not exists incidents_student on public.incidents (school_id, student_id);
 
+-- Exams: one exam period (e.g. "First semester exam") with its rooms, and its papers (which class sits which subject when).
+-- Rooms are a short list [{"name": "Hall A", "seats": 60}, …]; seats are handed out by the app from that list.
+create table if not exists public.exams (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  year_id uuid not null,
+  name text not null check (char_length(name) between 1 and 80),
+  starts date,
+  ends date,
+  rooms jsonb not null default '[]' check (jsonb_typeof(rooms) = 'array' and jsonb_array_length(rooms) <= 100),
+  rules text check (char_length(rules) <= 1000),
+  created_at timestamptz not null default now(),
+  unique (school_id, id),
+  check (ends is null or starts is null or ends >= starts),
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete cascade
+);
+create index if not exists exams_school on public.exams (school_id, year_id);
+
+create table if not exists public.exam_papers (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  exam_id uuid not null,
+  class_id uuid not null,
+  subject_id uuid,
+  label text check (char_length(label) <= 80),
+  day date not null,
+  starts time not null,
+  ends time not null,
+  room text check (char_length(room) <= 80),
+  invigilator text check (char_length(invigilator) <= 120),
+  check (ends > starts),
+  check (subject_id is not null or label is not null),
+  foreign key (school_id, exam_id) references public.exams (school_id, id) on delete cascade,
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete cascade,
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists exam_papers_exam on public.exam_papers (school_id, exam_id);
+
 -- How much file storage each school may use. Only the people running Nuvex change it (in SQL), not school admins.
 alter table public.schools add column if not exists files_quota_mb int not null default 1024 check (files_quota_mb >= 0);
 
@@ -541,7 +579,9 @@ declare
     ['announcements',    '',                             'admin,registrar'],
     ['timetable',        '',                             'admin,registrar'],
     ['books',            '',                             'admin,librarian'],
-    ['loans',            '',                             'admin,librarian']
+    ['loans',            '',                             'admin,librarian'],
+    ['exams',            '',                             'admin,registrar'],
+    ['exam_papers',      '',                             'admin,registrar']
   ];
   i int; rd text; wr text;
 begin

@@ -268,6 +268,61 @@ const TEMPLATES = {
       </Sheet>
     );
   },
+  // ── Exams ── d.exam = the exam row, d.papers = its papers with .what (subject name) and .className.
+  exam_timetable({ school, cls, d }) {
+    const mine = d.papers.filter((p) => p.class_id === cls.id);
+    return (
+      <Sheet school={school} title={`${d.exam.name}: ${cls.name}`} signers={["Registrar"]}>
+        <p className="doc-small">{cls.year}{d.exam.starts ? ` · ${longDate(d.exam.starts)}${d.exam.ends && d.exam.ends !== d.exam.starts ? ` to ${longDate(d.exam.ends)}` : ""}` : ""}</p>
+        {mine.length ? <PaperTable papers={mine} /> : <p>No papers have been set for this class.</p>}
+        {d.exam.rules ? <section className="doc-sec"><h2>Exam rules</h2>{d.exam.rules.split(/\n+/).map((r, i) => <p key={i} className="doc-small">{r}</p>)}</section> : null}
+      </Sheet>
+    );
+  },
+  exam_master({ school, d }) {
+    const days = [...new Set(d.papers.map((p) => p.day))].sort();
+    return (
+      <Sheet school={school} title={`${d.exam.name}: Full Timetable`} signers={["Registrar", school.head_name ? `${school.head_name}, Head of School` : "Head of School"]}>
+        {days.map((day) => (
+          <section key={day} className="doc-sec"><h2>{longDate(day)}</h2>
+            <table className="doc-t"><thead><tr><th>Time</th><th>Class</th><th>Paper</th><th>Room</th><th>Invigilator</th></tr></thead>
+              <tbody>{d.papers.filter((p) => p.day === day).map((p) => <tr key={p.id}><td>{p.starts.slice(0, 5)}–{p.ends.slice(0, 5)}</td><th>{p.className}</th><td>{p.what}</td><td>{p.room || ""}</td><td>{p.invigilator || ""}</td></tr>)}</tbody></table>
+          </section>
+        ))}
+        {!days.length ? <p>No papers have been set.</p> : null}
+      </Sheet>
+    );
+  },
+  exam_card({ school, st, cls, d }) {
+    const mine = d.papers.filter((p) => p.class_id === st.class_id);
+    const seat = d.seats?.[st.id];
+    return (
+      <article className="excard" data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
+        <header>{school.logo ? <img src={school.logo} alt="" /> : null}<div><strong>{school.name}</strong><span>EXAMINATION CARD · {d.exam.name}</span></div></header>
+        <div className="excard-b">
+          {d.photos?.[st.id] ? <img className="idcard-p" src={d.photos[st.id]} alt="" /> : <span className="idcard-p">Photo</span>}
+          <dl>
+            <div><dt>Name</dt><dd><b>{st.name}</b></dd></div>
+            <div><dt>Number</dt><dd>{st.student_no}</dd></div>
+            <div><dt>{school.kind === "university" ? "Programme" : "Class"}</dt><dd>{cls?.name}</dd></div>
+            {seat ? <div><dt>Seat</dt><dd><b>{seat.room} · seat {seat.seat}</b></dd></div> : null}
+            {d.cleared ? <div><dt>Fees</dt><dd><b>Cleared ✓</b></dd></div> : null}
+          </dl>
+        </div>
+        {mine.length ? <PaperTable papers={mine} small /> : null}
+        <footer><span>Bring this card to every paper. No card, no entry.</span><span className="excard-sign">Registrar</span></footer>
+      </article>
+    );
+  },
+  seating_list({ school, d }) {
+    return (
+      <Sheet school={school} title={`Seating & Attendance: ${d.room.name}`} signers={["Invigilator", "Registrar"]}>
+        <p className="doc-small">{d.exam.name} · {d.room.list.length} of {d.room.seats} seats used · Students sign each day they sit a paper.</p>
+        <table className="doc-t sign"><thead><tr><th>Seat</th><th>Name</th><th>Number</th><th>Class</th><th>Day 1</th><th>Day 2</th><th>Day 3</th><th>Day 4</th></tr></thead>
+          <tbody>{d.room.list.map(({ student, seat, className }) => <tr key={student.id}><td>{seat}</td><th>{student.name}</th><td>{student.student_no}</td><td>{className}</td><td /><td /><td /><td /></tr>)}</tbody></table>
+      </Sheet>
+    );
+  },
   pin_slip({ school, d }) {
     return (
       <Sheet school={school} title="Portal Access" signers={[]}>
@@ -277,6 +332,13 @@ const TEMPLATES = {
     );
   },
 };
+
+function PaperTable({ papers, small }) {
+  return (
+    <table className={"doc-t" + (small ? " is-small" : "")}><thead><tr><th>Day</th><th>Time</th><th>Paper</th>{small ? null : <><th>Room</th><th>Invigilator</th></>}</tr></thead>
+      <tbody>{papers.map((p) => <tr key={p.id}><td>{longDate(p.day)}</td><td>{p.starts.slice(0, 5)}–{p.ends.slice(0, 5)}</td><th>{p.what}</th>{small ? null : <><td>{p.room || ""}</td><td>{p.invigilator || ""}</td></>}</tr>)}</tbody></table>
+  );
+}
 
 /** One document page. `page` = { type, st?, cls?, d?, issued?, extra? } */
 export function DocPage({ school, page }) {

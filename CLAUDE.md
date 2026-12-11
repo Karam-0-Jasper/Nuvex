@@ -28,7 +28,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Secrets:** `ANTHROPIC_API_KEY`, `INTERVIEW_SECRET` (nuvex-forms) and `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `ANTHROPIC_API_KEY` (pace-vault) are Vercel environment variables. Never put keys in code or in the browser.
 - **How to run / test:** `cd <app-folder> && npm install && npm run dev`. Check it builds with `npm run build`. There are no automated tests yet.
 - **Rules for this repo:** only touch the app folder the task is about. Keep each app's dependencies separate. Design for small phone screens and weak connections first.
-- **Current goal:** make `nuvex-school` the complete paperless system for schools by closing the remaining paper gaps, scanned files are done; next gaps: exams (timetables, seating, WAEC lists), staff leave and contracts, parent permission slips, budgets and expenses.
+- **Current goal:** make `nuvex-school` the complete paperless system for schools by closing the remaining paper gaps, scanned files, the glass home feed and exams are done; next gaps: staff leave, parent permission slips with replies, budgets and expenses, applicants attaching papers to online applications.
 
 ## Your role
 Work as a senior engineer and product thinker, not a yes-man.
