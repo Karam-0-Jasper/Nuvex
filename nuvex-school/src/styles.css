@@ -284,3 +284,112 @@ a.row:active, button.row:active { background: var(--tint); }
   .tab { padding: 6px 10px; font-size: 0.94rem; }
 }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up 0.18s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: 0.6; } } }
+
+/* Scanned files */
+.file-ic { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r); background: var(--tint); color: var(--pri-ink); font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; }
+.file-ic.big { width: 64px; height: 84px; }
+.pages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.pages li { display: grid; gap: 4px; justify-items: center; font-size: 0.85rem; color: var(--mute); text-align: center; overflow-wrap: anywhere; }
+.pages img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r); border: 1px solid var(--line); background: #fff; }
+.pages .btn { min-height: 36px; padding: 4px 8px; }
+.scan { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--r); border: 1px solid var(--line); background: #fff; }
+
+/* ── Liquid glass: frosted see-through panels over soft colour light ──
+   Blur is costly on cheap phones, so it is kept to the top bar, bottom bar and the home feed's cards, and turned
+   off for phones that can't do it or that ask for less transparency (they get solid panels instead). */
+.top { display: flex; align-items: center; gap: 8px; }
+.top .brand { flex: 1; min-width: 0; }
+.mode-btn { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+[data-shape="bold"] .top .mode-btn { background: transparent; color: var(--on-pri); border-color: color-mix(in srgb, var(--on-pri) 40%, transparent); }
+
+.feed { position: relative; max-width: 600px; margin: 0 auto; display: grid; gap: 12px; }
+.glass-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background:
+  radial-gradient(42% 32% at 12% 8%, color-mix(in srgb, var(--pri) 42%, transparent), transparent 72%),
+  radial-gradient(38% 30% at 92% 26%, color-mix(in srgb, var(--pri-ink) 26%, transparent), transparent 72%),
+  radial-gradient(46% 34% at 78% 78%, rgb(255 170 110 / 0.22), transparent 72%),
+  radial-gradient(44% 36% at 18% 70%, color-mix(in srgb, var(--pri) 26%, transparent), transparent 72%),
+  var(--bg); }
+[data-mode="dark"] .glass-bg { opacity: 0.75; }
+
+.glass { background: var(--card); border: 1px solid var(--line); border-radius: calc(var(--r) + 6px); }
+.card { display: grid; gap: 10px; padding: 16px; color: inherit; text-decoration: none; }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass, .top, .nav {
+    background-color: color-mix(in srgb, var(--card) 58%, transparent);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 45%);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
+  }
+  .glass { border-color: rgb(255 255 255 / 0.55); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 10px 30px -14px rgb(10 20 40 / 0.35); }
+  /* The bars stay more solid than the cards, so text sliding under them never competes with the bar's own. */
+  .top, .nav { background-color: color-mix(in srgb, var(--card) 80%, transparent); }
+  .top { border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent); }
+  .nav { border-top-color: color-mix(in srgb, var(--line) 60%, transparent); }
+  .mode-btn { background: color-mix(in srgb, var(--card) 50%, transparent); }
+  [data-mode="dark"] .glass, [data-mode="dark"] .top, [data-mode="dark"] .nav { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0) 45%); }
+  [data-mode="dark"] .glass { border-color: rgb(255 255 255 / 0.12); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 12px 30px -14px rgb(0 0 0 / 0.7); }
+  [data-shape="bold"] .top { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .top, .nav { background-color: var(--card) !important; background-image: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .glass-bg { display: none; }
+}
+
+.hero-g h1 { font-size: 1.7rem; }
+.hero-g .hero-k { color: var(--mute); opacity: 1; }
+.hero-g .hero-m { color: var(--mute); }
+.card-h { font-size: 0.95rem; color: var(--mute); text-transform: var(--upper); margin: 0; }
+.kpis { list-style: none; margin: 0 -16px; padding: 2px 16px; display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+.kpis::-webkit-scrollbar { display: none; }
+.kpis li { flex: none; scroll-snap-align: start; }
+.kpi { display: grid; gap: 0; min-width: 112px; padding: 10px 14px; border-radius: var(--r); text-decoration: none; color: inherit; background: color-mix(in srgb, var(--tint) 70%, transparent); }
+.kpi b { font-size: 1.3rem; color: var(--pri-ink); font-family: var(--head); white-space: nowrap; }
+.kpi span { font-size: 0.8rem; color: var(--mute); white-space: nowrap; }
+.quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-a { display: inline-flex; align-items: center; min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: color-mix(in srgb, var(--card) 60%, transparent); color: var(--ink); font-weight: 600; font-size: 0.9rem; text-decoration: none; }
+.chip-a.pri { background: var(--pri); color: var(--on-pri); border-color: var(--pri); }
+.alert-card { grid-template-columns: 1fr; gap: 2px; border-left: 4px solid var(--pri); }
+.alert-card span { color: var(--mute); font-size: 0.9rem; }
+.composer { grid-template-columns: auto 1fr auto; align-items: center; width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.composer-t { color: var(--mute); }
+.feed-h { font-size: 1rem; color: var(--mute); text-transform: var(--upper); margin: 8px 4px 0; }
+.empty-g { color: var(--mute); text-align: center; margin: 0; }
+
+.post { grid-template-columns: 44px 1fr; gap: 12px; align-items: start; }
+.post-mark { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; overflow: hidden; background: var(--pri); color: var(--on-pri); font-weight: 800; flex: none; }
+.post-mark img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.post-m { min-width: 0; display: grid; gap: 4px; }
+.post-top { display: flex; align-items: baseline; gap: 6px; font-size: 0.9rem; min-width: 0; }
+.post-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.post-meta { color: var(--mute); flex: none; }
+.post-meta::before { content: "· "; }
+.post-aud { justify-self: start; margin: 4px 0 0; }
+.post-t { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.post-b { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-b.is-clamped { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.post .link { justify-self: start; padding: 0; }
+.feed-end { display: grid; justify-items: center; padding: 8px 0 16px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  .feed > .card { animation: rise 0.28s ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+}
+
+/* Exam card: two to an A4 page */
+.excard { width: 178mm; min-height: 128mm; border: 1.5px solid var(--doc-accent); border-radius: 3mm; overflow: hidden; background: #fff; color: #111; display: flex; flex-direction: column; gap: 3mm; font-size: 10pt; break-inside: avoid; padding-bottom: 3mm; }
+.excard header { display: flex; align-items: center; gap: 3mm; padding: 3mm 4mm; background: var(--doc-accent); color: var(--doc-on); }
+.excard header img { width: 11mm; height: 11mm; object-fit: contain; background: #fff; border-radius: 1mm; }
+.excard header div { display: grid; }
+.excard header strong { font-size: 13pt; }
+.excard header span { font-size: 9pt; letter-spacing: 0.04em; }
+.excard-b { display: flex; gap: 4mm; padding: 0 4mm; }
+.excard-b dl { margin: 0; display: grid; gap: 1mm; align-content: start; }
+.excard-b dl div { display: flex; gap: 2mm; }
+.excard-b dt { width: 22mm; color: #555; }
+.excard-b dd { margin: 0; }
+.excard .doc-t { width: auto; margin: 0 4mm; }
+.doc-t.is-small { font-size: 8.5pt; }
+.doc-t.is-small th, .doc-t.is-small td { padding: 0.8mm 1.5mm; }
+.excard footer { margin-top: auto; display: flex; justify-content: space-between; align-items: end; gap: 4mm; padding: 0 4mm; font-size: 8pt; color: #444; }
+.excard-sign { min-width: 45mm; border-top: 1px solid #333; padding-top: 1mm; text-align: center; }
+@media print { .print-only:has(.excard) { padding: 10mm 16mm; gap: 8mm; } }

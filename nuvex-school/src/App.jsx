@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { configured, supabase } from "./supabase.js";
 import { APP_NAME, ROLES } from "./config.js";
 import { forgetAll, from, run, useLoad, useOutbox } from "./db.js";
-import { applyTheme } from "./themes.js";
+import { applyTheme, themeParts, withMode } from "./themes.js";
 import { go, route, words } from "./util.js";
 import { SchoolCtx, useSchool } from "./ui.jsx";
 import Auth, { NewPassword } from "./screens/Auth.jsx";
@@ -21,6 +21,8 @@ const Staff = lazy(() => import("./screens/Staff.jsx"));
 const Library = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Library })));
 const Notices = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Notices })));
 const Discipline = lazy(() => import("./screens/Simple.jsx").then((m) => ({ default: m.Discipline })));
+const Exams = lazy(() => import("./screens/Exams.jsx"));
+const ExamPage = lazy(() => import("./screens/Exams.jsx").then((m) => ({ default: m.ExamPage })));
 const Settings = lazy(() => import("./screens/Settings.jsx"));
 const Team = lazy(() => import("./screens/Settings.jsx").then((m) => ({ default: m.Team })));
 const Portal = lazy(() => import("./screens/Portal.jsx"));
@@ -93,7 +95,15 @@ function Signed({ session, r }) {
   const school = active?.school;
   const years = useLoad(school ? `${school.id}:years` : null, () => run(from("years").select("*").eq("school_id", school.id).order("name", { ascending: false })));
 
-  useEffect(() => { if (school) applyTheme(school.theme); }, [school?.theme, school?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Light or dark is this phone's own choice ("" = follow the school's look). Colours, letters and shape stay the school's.
+  const [mode, setModeState] = useState(() => localStorage.getItem("ns.mode") || "");
+  const dark = school ? themeParts(withMode(school.theme, mode)).dark : false;
+  const toggleMode = useCallback(() => {
+    const next = dark ? "light" : "dark";
+    try { localStorage.setItem("ns.mode", next); } catch { /* private mode: still works until reload */ }
+    setModeState(next);
+  }, [dark]);
+  useEffect(() => { if (school) applyTheme(withMode(school.theme, mode)); }, [school?.theme, school?.id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx = useMemo(() => {
     if (!school) return null;
@@ -105,8 +115,9 @@ function Signed({ session, r }) {
       years: years.data || [], year: (years.data || []).find((y) => y.is_current) || (years.data || [])[0] || null,
       reloadSchool: mine.reload, reloadYears: years.reload,
       schools: mine.data, pick, addSchool: () => setAdding(true),
+      dark, toggleMode,
     };
-  }, [school, active, me, years.data, mine.data, mine.reload, years.reload, pick]);
+  }, [school, active, me, years.data, mine.data, mine.reload, years.reload, pick, dark, toggleMode]);
 
   if (mine.data == null) {
     return <main className="center"><p className="note">{mine.error || "Loading…"}</p>{mine.error ? <button className="btn" onClick={mine.reload}>Try again</button> : null}
@@ -132,7 +143,7 @@ const NAV = [
 ];
 
 function Shell({ r }) {
-  const { school, w, can } = useSchool();
+  const { school, w, can, dark, toggleMode } = useSchool();
   const out = useOutbox();
   const top = r[0] || "";
   const section = { student: "students", class: "classes" }[top] || (NAV.some((n) => n[0] === top) ? top : "more");
@@ -147,6 +158,8 @@ function Shell({ r }) {
   else if (top === "fees") screen = <Fees tab={r[1]} />;
   else if (top === "admissions") screen = <Admissions />;
   else if (top === "documents") screen = <Documents />;
+  else if (top === "exams") screen = <Exams />;
+  else if (top === "exam") screen = <ExamPage id={r[1]} tab={r[2]} />;
   else if (top === "staff") screen = <Staff tab={r[1]} />;
   else if (top === "library") screen = <Library tab={r[1]} />;
   else if (top === "notices") screen = <Notices />;
@@ -162,6 +175,13 @@ function Shell({ r }) {
           {school.logo ? <img src={school.logo} alt="" /> : <span className="brand-mark" aria-hidden="true">{school.name[0]}</span>}
           <span className="brand-n">{school.name}</span>
         </a>
+        <button type="button" className="mode-btn" onClick={toggleMode} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            {dark
+              ? <path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5 1 3h-2zm0 20-1-3h2zM2 12l3-1v2zm20 0-3 1v-2zM4.9 4.9l2.8 1.4-1.4 1.4zm14.2 14.2-2.8-1.4 1.4-1.4zM4.9 19.1l1.4-2.8 1.4 1.4zM19.1 4.9l-1.4 2.8-1.4-1.4z" />
+              : <path fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />}
+          </svg>
+        </button>
       </header>
       {out.pending.length ? (
         <p className="sync-bar" role="status">
@@ -186,6 +206,7 @@ function More() {
   const items = [
     can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
     ["documents", "Documents", "Report cards, transcripts, ID cards, letters, receipts"],
+    can("admin", "registrar", "teacher") && ["exams", "Exams", "Exam timetables, exam cards, seating lists, WAEC list"],
     can("admin", "registrar", "bursar") && ["staff", "Staff & payroll", "Staff records and payslips"],
     ["library", "Library", "Books and who has them"],
     ["notices", "Notices", "Announcements for staff, students and parents"],

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Crud, Empty, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { PrintJob } from "../docs.jsx";
+import Files from "../files.jsx";
 import { go, longDate, money, today } from "../util.js";
 
 export default function Staff({ tab = "records" }) {
@@ -23,7 +24,8 @@ export default function Staff({ tab = "records" }) {
               { k: "hired_on", label: "Date hired", type: "date", half: true }, { k: "salary", label: `Monthly salary (${cur})`, type: "money", min: 0, half: true },
               { k: "status", label: "Status", type: "select", required: true, options: [["active", "Working here"], ["left", "Left"]] },
               { k: "notes", label: "Notes", type: "textarea" },
-            ]} />
+            ]}
+            extra={(r) => <><h2 className="h">Files: contract, CV, diplomas</h2><Files staffId={r.id} /></>} />
         </>
       )}
     </Page>

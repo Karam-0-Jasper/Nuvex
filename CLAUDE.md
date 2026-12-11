@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 ## Who I am
 - I build from my phone. I don't have a laptop or a normal developer setup.
 - I'm still learning to code. Explain technical decisions in plain language. Don't assume I know jargon.
@@ -8,18 +10,25 @@
 ## Project context
 - **What this is:** Nuvex, a repo holding several separate web apps (PWAs) by Karamba Zelany, built for Liberia. Each app lives in its own folder with its own `package.json` and is deployed as its own Vercel project (Root Directory set to that folder).
 - **Apps in this repo:**
-  - `nuvex-attendance/`: attendance tracker for groups. Data stays on the device, CSV export, no server.
+  - `nuvex-attendance/`: attendance register that works like a spreadsheet, CSV export. Supabase for school logins (`supabase/schema.sql`): every table is locked and the app only calls the functions at the bottom of that file.
   - `nuvex-forms/`: application forms with an optional AI video interview. Serverless routes in `api/`. On-device integrity checks via MediaPipe.
   - `pace-vault/`: private work log and file archive for Pace Kreatyv (Jac's creative studio). Supabase for logins/data with privacy enforced by Row Level Security in `supabase/schema.sql`; files (often 1 GB+) go phone → Cloudflare R2 directly via resumable multipart uploads signed by `api/files.js`. Only the boss sees everyone's work; others see their own unless granted review access. Also: deadlines with a reason rule (>3 days), home team wall, monthly report, email + 4-digit PIN sign-in (user's choice, weak by design), daily push reminders from a Supabase edge function + pg_cron (`supabase/functions/pace-reminders`), Claude assistant note (`api/assistant.js`). Next: contracts, WhatsApp import.
   - `too-easy/`: shopping PWA for Too Easy, a Monrovia streetwear brand. Supabase for orders, Leaflet delivery map, WhatsApp checkout, admin at `/#admin`.
-  - `nuvex-school/`: paperless school system (high schools and universities) for many schools on one Supabase database. Each school's data is walled off by Row Level Security plus same-school composite foreign keys in `supabase/schema.sql`; staff sign in with Supabase Auth and a role per school (admin, registrar, teacher, bursar, librarian, nurse); students/parents, applicants and document checkers only use the narrow `security definer` functions at the end of the schema. Screens in `src/screens/`, printable templates in `src/docs.jsx`, the 1,000 themes in `src/themes.js`, grading rules in `src/grades.js`, offline cache + outbox in `src/db.js`.
+  - `nuvex-school/`: paperless school system (high schools and universities) for many schools on one Supabase database. Each school's data is walled off by Row Level Security plus same-school composite foreign keys in `supabase/schema.sql`; staff sign in with Supabase Auth and a role per school (admin, registrar, teacher, bursar, librarian, nurse); students/parents, applicants and document checkers only use the narrow `security definer` functions at the end of the schema. Screens in `src/screens/`, printable templates in `src/docs.jsx`, the 1,000 themes in `src/themes.js`, grading rules in `src/grades.js`, offline cache + outbox in `src/db.js`, scanned files in `src/files.jsx` (private Supabase Storage bucket `school-files`; who may open a file is decided by its row in `public.files`).
+- **`nuvex-school` rules that are easy to break:**
+  - `supabase/schema.sql` is one file that must stay safe to run again on a live database (`if not exists`, `create or replace`, `drop policy if exists`). Change it in place; there are no separate migration files.
+  - Numbers a school must trust (student numbers, receipt numbers, document serials and check codes, who recorded a payment) are set by the database, never sent from the phone.
+  - A new printable document = an entry in `DOC_TYPES` plus a template in `src/docs.jsx`.
+  - The offline outbox only covers marks and attendance. Everything else needs a connection.
+  - Needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public by design). Never the `service_role` key.
+- **Not code:** `reports/` and `research_notes/` hold notes (Liberian kickball), not app code.
 - **Not in use:** the old Nuvex AI chat app in the repo root (`App.jsx`, `firebase.js`, `server.js.` and related files). Don't fix, build on or delete it unless I ask.
 - **Who it's for:** people and small businesses in Liberia, mostly on phones, often on slow or expensive data.
-- **Tech stack:** React 18 + Vite 5, plain JavaScript (JSX). Deployed on Vercel. Supabase (too-easy, pace-vault, nuvex-school), Cloudflare R2 (pace-vault), Anthropic API (nuvex-forms).
+- **Tech stack:** React 18 + Vite 5, plain JavaScript (JSX). Deployed on Vercel. Supabase (nuvex-attendance, too-easy, pace-vault, nuvex-school), Cloudflare R2 (pace-vault), Supabase Storage (nuvex-school), Anthropic API (nuvex-forms).
 - **Secrets:** `ANTHROPIC_API_KEY`, `INTERVIEW_SECRET` (nuvex-forms) and `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `ANTHROPIC_API_KEY` (pace-vault) are Vercel environment variables. Never put keys in code or in the browser.
 - **How to run / test:** `cd <app-folder> && npm install && npm run dev`. Check it builds with `npm run build`. There are no automated tests yet.
 - **Rules for this repo:** only touch the app folder the task is about. Keep each app's dependencies separate. Design for small phone screens and weak connections first.
-- **Current goal:**
+- **Current goal:** make `nuvex-school` the complete paperless system for schools by closing the remaining paper gaps, scanned files, the glass home feed and exams are done; next gaps: staff leave, parent permission slips with replies, budgets and expenses, applicants attaching papers to online applications.
 
 ## Your role
 Work as a senior engineer and product thinker, not a yes-man.

@@ -3,7 +3,7 @@ import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Empty, Field, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { useMembers } from "../data.js";
 import { ROLE_HELP, ROLES } from "../config.js";
-import { applyTheme, FONTS, PALETTES, SHAPES, themeId, themeParts, themeVars, THEME_COUNT } from "../themes.js";
+import { FONTS, PALETTES, SHAPES, themeId, themeParts, themeVars, THEME_COUNT } from "../themes.js";
 import { appUrl, go, groupCode, longDate, shrinkImage } from "../util.js";
 
 export default function Settings({ tab = "profile" }) {
@@ -76,7 +76,7 @@ function Look() {
   const setId = (n) => { const t = themeParts(n); setP(PALETTES.indexOf(t.palette)); setF(FONTS.indexOf(t.font)); setS(SHAPES.indexOf(t.shape)); setDark(t.dark); };
   async function apply() {
     setBusy(true); setErr("");
-    try { await save(school, { theme: id }, reloadSchool); applyTheme(id); } catch (e) { setErr(e.message); }
+    try { await save(school, { theme: id }, reloadSchool); } catch (e) { setErr(e.message); }
     setBusy(false);
   }
   const preview = useMemo(() => themeVars(id), [id]);
@@ -105,6 +105,7 @@ function Look() {
       <h2 className="h">Shape</h2>
       <div className="chips">{SHAPES.map((x, i) => <button key={x.name} className={"chip" + (s === i ? " is-on" : "")} style={{ borderRadius: x.radius }} onClick={() => setS(i)}>{x.name}</button>)}</div>
       <h2 className="h">Light or dark</h2>
+      <p className="field-h">This is the school's starting choice. Each person can still switch light or dark on their own phone with the button at the top.</p>
       <div className="chips"><button className={"chip" + (!dark ? " is-on" : "")} onClick={() => setDark(false)}>Light</button><button className={"chip" + (dark ? " is-on" : "")} onClick={() => setDark(true)}>Dark</button></div>
       <div className="bar wrap">
         <label className="field"><span className="field-l">Or type a look number (1 to {THEME_COUNT})</span>
