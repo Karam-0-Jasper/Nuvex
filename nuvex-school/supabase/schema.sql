@@ -428,6 +428,35 @@ create table if not exists public.files (
 create index if not exists files_student on public.files (school_id, student_id);
 create index if not exists files_staff on public.files (school_id, staff_id);
 
+-- Staff leave. A staff record can be tied to one login (user_id), so a teacher can ask for leave for themself.
+-- leave_days is how many school days of annual leave the person gets each calendar year (empty = not set).
+alter table public.staff add column if not exists user_id uuid;
+alter table public.staff add column if not exists leave_days int check (leave_days between 0 and 366);
+create unique index if not exists staff_login on public.staff (school_id, user_id) where user_id is not null;
+
+-- One leave request. days (school days, Monday to Friday), who asked, who decided and when are set by the database.
+create table if not exists public.staff_leave (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  staff_id uuid not null,
+  kind text not null check (kind in ('annual', 'sick', 'maternity', 'paternity', 'compassionate', 'study', 'unpaid', 'other')),
+  starts date not null,
+  ends date not null,
+  days int not null default 0,
+  reason text check (char_length(reason) <= 1000),
+  cover text check (char_length(cover) <= 200),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined', 'cancelled')),
+  note text check (char_length(note) <= 500),
+  requested_by uuid,
+  decided_by uuid,
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (ends >= starts and ends - starts <= 366),
+  foreign key (school_id, staff_id) references public.staff (school_id, id) on delete cascade
+);
+create index if not exists staff_leave_school on public.staff_leave (school_id, starts);
+create index if not exists staff_leave_staff on public.staff_leave (staff_id, starts);
+
 -- Student / parent portal sign-in. No policies: only the portal functions below can read these.
 create table if not exists public.portal_access (
   student_id uuid primary key,
@@ -550,11 +579,77 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments', 'files'] loop
+  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments', 'files', 'staff_leave'] loop
     execute format('drop trigger if exists log on public.%I', t);
     execute format('create trigger log after insert or update or delete on public.%I for each row execute function private.log()', t);
   end loop;
 end $$;
+
+-- A staff record may only be tied to a login of the same school. When that login is removed, the tie goes too.
+create or replace function private.staff_login() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.user_id is not null
+     and not exists (select 1 from public.members where school_id = new.school_id and user_id = new.user_id) then
+    raise exception 'not_a_login';
+  end if;
+  return new;
+end $$;
+drop trigger if exists login on public.staff;
+create trigger login before insert or update of user_id on public.staff for each row execute function private.staff_login();
+
+create or replace function private.member_gone() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  -- Skip when the whole school is being removed.
+  if exists (select 1 from public.schools where id = old.school_id) then
+    update public.staff set user_id = null where school_id = old.school_id and user_id = old.user_id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists unlink on public.members;
+create trigger unlink after delete on public.members for each row execute function private.member_gone();
+
+-- School days (Monday to Friday) from a to b, both counted.
+create or replace function private.weekdays(a date, b date)
+returns int language sql immutable set search_path = '' as $$
+  select count(*)::int from generate_series(a, b, interval '1 day') d where extract(isodow from d) < 6;
+$$;
+
+-- Leave: the database counts the days, records who asked and who decided, and refuses two requests
+-- for the same person that cover the same day.
+create or replace function private.leave_rules() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.requested_by := (select auth.uid());
+    new.created_at := now();
+  else
+    new.staff_id := old.staff_id;
+    new.requested_by := old.requested_by;
+    new.created_at := old.created_at;
+  end if;
+  if tg_op = 'UPDATE' and new.status = old.status then
+    new.decided_by := old.decided_by; new.decided_at := old.decided_at;
+  elsif new.status = 'pending' then
+    new.decided_by := null; new.decided_at := null;
+  else
+    new.decided_by := (select auth.uid()); new.decided_at := now();
+  end if;
+  new.days := private.weekdays(new.starts, new.ends);
+  if new.status in ('pending', 'approved') then
+    -- Lock the person so two requests sent at the same moment can't both slip through.
+    perform 1 from public.staff where id = new.staff_id for update;
+    if exists (select 1 from public.staff_leave l
+               where l.staff_id = new.staff_id and l.id <> new.id and l.status in ('pending', 'approved')
+                 and l.starts <= new.ends and l.ends >= new.starts) then
+      raise exception 'leave_overlap';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists rules on public.staff_leave;
+create trigger rules before insert or update on public.staff_leave for each row execute function private.leave_rules();
 
 -- ───────────────────────────── Row Level Security ─────────────────────────────
 
@@ -733,12 +828,26 @@ create policy "school files: remove" on storage.objects for delete to authentica
          and (name in (select f.path from public.files f)
               or (owner_id = (select auth.uid())::text and not private.file_linked(name))));
 
+-- Leave: admin, registrar (to plan cover) and bursar (unpaid leave) see everyone's; anyone sees their own.
+-- Only the admin records, approves or declines; staff ask and cancel through request_leave / cancel_leave below.
+create or replace function private.my_staff()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select id from public.staff where user_id = (select auth.uid());
+$$;
+grant select, insert, update, delete on public.staff_leave to authenticated;
+create policy read on public.staff_leave for select to authenticated
+  using (school_id in (select private.mine('admin', 'registrar', 'bursar')) or staff_id in (select private.my_staff()));
+create policy add on public.staff_leave for insert to authenticated with check (school_id in (select private.mine('admin')));
+create policy change on public.staff_leave for update to authenticated
+  using (school_id in (select private.mine('admin'))) with check (school_id in (select private.mine('admin')));
+create policy remove on public.staff_leave for delete to authenticated using (school_id in (select private.mine('admin')));
+
 grant select on public.audit to authenticated;
 create policy read on public.audit for select to authenticated using (school_id in (select private.mine('admin')));
 
 grant usage on schema private to authenticated;
 grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
-  private.file_uploaded(text), private.file_linked(text) to authenticated;
+  private.file_uploaded(text), private.file_linked(text), private.my_staff() to authenticated;
 
 -- ───────────────────────────── Functions for signed-in staff ─────────────────────────────
 
@@ -848,6 +957,8 @@ begin
     'present', (select count(*) from public.attendance where school_id = p_school and day = current_date and status in ('p', 'l')),
     'absent', (select count(*) from public.attendance where school_id = p_school and day = current_date and status = 'a'),
     'loans', (select count(*) from public.loans where school_id = p_school and returned_on is null),
+    'leave_waiting', case when exists (select 1 from private.mine('admin') s where s = p_school)
+       then (select count(*) from public.staff_leave where school_id = p_school and status = 'pending') end,
     'paid_month', case when money then (select coalesce(sum(amount), 0) from public.payments
        where school_id = p_school and not voided and paid_on >= date_trunc('month', now())::date) end);
 end $$;
@@ -892,6 +1003,67 @@ begin
   on conflict (student_id) do update set pin_hash = excluded.pin_hash, fails = 0, locked_until = null;
   delete from public.portal_sessions where student_id = s.id;
   return pin;
+end $$;
+
+-- The staff record of the signed-in person in this school. The first time, their login is tied to an untied
+-- record with exactly their name if there is just one, otherwise a new record is made (the admin can fix it later).
+create or replace function private.link_me(p_school uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := (select auth.uid()); m public.members; st uuid; n int;
+begin
+  select id into st from public.staff where school_id = p_school and user_id = me;
+  if found then return st; end if;
+  select * into m from public.members where school_id = p_school and user_id = me;
+  if not found then raise exception 'not_allowed'; end if;
+  select count(*), min(id::text)::uuid into n, st from public.staff
+  where school_id = p_school and user_id is null and status = 'active' and lower(btrim(name)) = lower(btrim(m.name));
+  if n = 1 then
+    update public.staff set user_id = me where id = st;
+  else
+    insert into public.staff (school_id, name, title, user_id)
+    values (p_school, m.name, case m.role when 'admin' then 'Administrator' else initcap(m.role) end, me)
+    returning id into st;
+  end if;
+  return st;
+end $$;
+
+-- A signed-in staff member asks for leave for themself. It waits for the admin.
+create or replace function public.request_leave(p_school uuid, p jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare r uuid;
+begin
+  perform private.need(p_school);
+  insert into public.staff_leave (school_id, staff_id, kind, starts, ends, reason, cover)
+  values (p_school, private.link_me(p_school), p ->> 'kind', (p ->> 'starts')::date, (p ->> 'ends')::date,
+          nullif(btrim(p ->> 'reason'), ''), nullif(btrim(p ->> 'cover'), ''))
+  returning id into r;
+  return r;
+end $$;
+
+-- Take back your own request: any time while it waits, or before the first day once approved.
+create or replace function public.cancel_leave(p_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare l public.staff_leave;
+begin
+  select * into l from public.staff_leave where id = p_id for update;
+  if not found or l.staff_id not in (select private.my_staff()) then raise exception 'not_found'; end if;
+  perform private.need(l.school_id);
+  if not (l.status = 'pending' or (l.status = 'approved' and l.starts > current_date)) then raise exception 'too_late'; end if;
+  update public.staff_leave set status = 'cancelled' where id = p_id;
+end $$;
+
+-- Your own leave in this school: your yearly allowance and your last 100 requests.
+create or replace function public.my_leave(p_school uuid)
+returns json language plpgsql stable security definer set search_path = '' as $$
+declare st public.staff;
+begin
+  perform private.need(p_school);
+  select * into st from public.staff where school_id = p_school and user_id = (select auth.uid());
+  if not found then return json_build_object('staff', null, 'rows', '[]'::json); end if;
+  return json_build_object(
+    'staff', json_build_object('id', st.id, 'name', st.name, 'leave_days', st.leave_days),
+    'rows', coalesce((select json_agg(x) from (select * from public.staff_leave where staff_id = st.id
+                                               order by starts desc limit 100) x), '[]'::json));
 end $$;
 
 -- ───────────────────────────── Functions for people with no staff login ─────────────────────────────
@@ -1080,7 +1252,8 @@ revoke all on all functions in schema public from public, anon, authenticated;
 grant execute on function
   public.create_school(text, text, text, text), public.make_join_code(uuid, text, text), public.join_school(text),
   public.new_year(uuid, text, boolean), public.accept_application(uuid, uuid), public.fee_balances(uuid, uuid),
-  public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb)
+  public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb),
+  public.request_leave(uuid, jsonb), public.cancel_leave(uuid), public.my_leave(uuid)
   to authenticated;
 grant execute on function
   public.school_public(text), public.submit_application(text, jsonb), public.application_status(text, text),
@@ -1093,5 +1266,5 @@ grant execute on function
 -- also covers helpers created further down on a first run.
 revoke all on all functions in schema private from public, anon, authenticated;
 grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
-  private.file_uploaded(text), private.file_linked(text) to authenticated;
+  private.file_uploaded(text), private.file_linked(text), private.my_staff() to authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;
