@@ -69,13 +69,22 @@ export function themeVars(n) {
   };
 }
 
+// Pure mode: true white or true black behind everything, grey ink, nothing tinted. Only the school's accent
+// colour, letters and corners still come from its theme. Used for the signed-in app; public pages keep the full look.
+const PURE = {
+  light: { "--bg": "#ffffff", "--card": "#ffffff", "--ink": "#0f1419", "--mute": "#536471", "--line": "#e6eaec", "--tint": "#f2f4f5" },
+  dark: { "--bg": "#000000", "--card": "#000000", "--ink": "#e7e9ea", "--mute": "#8b9095", "--line": "#2f3336", "--tint": "#16181c" },
+};
+
 /** Paint a theme onto the page (or onto one element, for previews). */
-export function applyTheme(n, el = document.documentElement) {
-  const vars = themeVars(n);
+export function applyTheme(n, el = document.documentElement, { pure = false } = {}) {
+  const { shape, dark } = themeParts(n);
+  const vars = { ...themeVars(n), ...(pure ? PURE[dark ? "dark" : "light"] : {}) };
   for (const k in vars) el.style.setProperty(k, vars[k]);
-  el.dataset.shape = themeParts(n).shape.id;
-  el.dataset.mode = themeParts(n).dark ? "dark" : "light";
+  el.dataset.shape = shape.id;
+  el.dataset.mode = dark ? "dark" : "light";
+  if (pure) el.dataset.pure = ""; else delete el.dataset.pure;
   if (el === document.documentElement) {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeParts(n).shape.id === "bold" ? vars["--pri"] : vars["--bg"]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", shape.id === "bold" && !pure ? vars["--pri"] : vars["--bg"]);
   }
 }

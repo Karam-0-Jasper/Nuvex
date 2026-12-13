@@ -59,8 +59,8 @@ export default function Documents() {
   const { school, can, years, year, w, role } = useSchool();
   const [tab, setTab] = useState("make");
   return (
-    <Page title="Documents" back="more" sub="Papers that fill themselves in">
-      <Tabs tabs={[["make", "Make one"], ["issued", "Issued"]]} value={tab} onChange={setTab} />
+    <Page title="Templates" sub="Pick one, choose who it's for: it fills itself in, ready to print or save as PDF">
+      <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={setTab} />
       {tab === "make" ? <Maker /> : <Issued />}
     </Page>
   );
@@ -120,6 +120,8 @@ function Maker() {
         {types.map((t) => <li key={t.id}><button className="tile" onClick={() => { setType(t.id); setExtra({}); }}><b>{docName(t.id, school.kind)}{t.official ? <Pill>checkable</Pill> : null}</b><span>{t.help}</span></button></li>)}
         <li><a className="tile" href="#/fees/payments"><b>Receipt</b><span>Open a payment under Fees to print its receipt.</span></a></li>
         {can("admin", "bursar") ? <li><a className="tile" href="#/staff/payroll"><b>Payslip</b><span>Open Staff → Payroll to print payslips.</span></a></li> : null}
+        {can("admin", "registrar", "teacher") ? <li><a className="tile" href="#/exams"><b>Exam papers</b><span>Exam timetables, exam cards, seating lists and the WAEC list: open an exam under Exams.</span></a></li> : null}
+        {can("admin") ? <li><a className="tile" href="#/settings/look"><b>School look</b><span>1,000 ready-made looks (colour, letters, shape) for every paper and the public pages.</span></a></li> : null}
       </ul>
     );
   }

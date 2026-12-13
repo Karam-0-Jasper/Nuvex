@@ -105,7 +105,7 @@ function Look() {
       <h2 className="h">Shape</h2>
       <div className="chips">{SHAPES.map((x, i) => <button key={x.name} className={"chip" + (s === i ? " is-on" : "")} style={{ borderRadius: x.radius }} onClick={() => setS(i)}>{x.name}</button>)}</div>
       <h2 className="h">Light or dark</h2>
-      <p className="field-h">This is the school's starting choice. Each person can still switch light or dark on their own phone with the button at the top.</p>
+      <p className="field-h">Used on the school's public pages, the parent portal and printed papers. Inside the app, everyone sees pure white or pure black (following their phone, or the button at the top), with the school's colour, letters and corners.</p>
       <div className="chips"><button className={"chip" + (!dark ? " is-on" : "")} onClick={() => setDark(false)}>Light</button><button className={"chip" + (dark ? " is-on" : "")} onClick={() => setDark(true)}>Dark</button></div>
       <div className="bar wrap">
         <label className="field"><span className="field-l">Or type a look number (1 to {THEME_COUNT})</span>
