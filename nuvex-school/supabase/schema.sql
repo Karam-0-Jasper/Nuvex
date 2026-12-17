@@ -402,6 +402,14 @@ create index if not exists exam_papers_exam on public.exam_papers (school_id, ex
 -- How much file storage each school may use. Only the people running Nuvex change it (in SQL), not school admins.
 alter table public.schools add column if not exists files_quota_mb int not null default 1024 check (files_quota_mb >= 0);
 
+-- Which of the 15 print designs (src/designs.js) the school uses for each kind of paper, e.g. {"report_card": 8}.
+-- A missing entry means the original design (0). Admins change it (see the column grant on schools below).
+alter table public.schools add column if not exists doc_designs jsonb not null default '{}'::jsonb;
+alter table public.schools drop constraint if exists schools_doc_designs_ok;
+alter table public.schools add constraint schools_doc_designs_ok check (
+  jsonb_typeof(doc_designs) = 'object' and pg_column_size(doc_designs) < 4000
+  and not jsonb_path_exists(doc_designs, '$.* ? (@.type() != "number" || @ < 0 || @ > 14 || @ != @.floor())'));
+
 -- Scanned papers and other files: birth certificates, old report cards, contracts, diplomas…
 -- The file itself sits in Supabase Storage (private bucket "school-files", at "<school id>/<random id>.<ext>").
 -- This row says whose it is, so the same privacy rules decide who may open it. Each file belongs to exactly one
@@ -704,7 +712,7 @@ end $$;
 
 -- Schools: members read; admins edit the profile columns only (never the counters).
 grant select on public.schools to authenticated;
-grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on)
+grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on, doc_designs)
   on public.schools to authenticated;
 create policy read on public.schools for select to authenticated using (id in (select private.mine()));
 create policy change on public.schools for update to authenticated

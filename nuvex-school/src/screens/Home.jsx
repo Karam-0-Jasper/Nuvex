@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Form, Sheet, useSchool } from "../ui.jsx";
 import { ago, longDate } from "../util.js";
-import { CategoryRow, Grid, picksFor, searchTemplates, Shelf, templatesFor } from "../gallery.jsx";
+import { CategoryRow, DesignShelf, Grid, picksFor, searchTemplates, Shelf, templatesFor } from "../gallery.jsx";
 
 const PAGE = 10;
 const AUDIENCE = { all: "Everyone", staff: "Staff only", students: "Students & parents" };
@@ -123,6 +123,12 @@ function Gallery() {
         <>
           <div className="gal-h"><h2>Templates you might like</h2><a href="#/documents">See all</a></div>
           <Shelf school={school} list={picks} yearName={yn} label="Templates you might like" />
+          {picks[0] ? (
+            <>
+              <div className="gal-h"><h2>{picks[0].name} designs</h2><a href={picks[0].href}>See all 15</a></div>
+              <DesignShelf school={school} t={picks[0]} yearName={yn} />
+            </>
+          ) : null}
           <div className="gal-h"><h2>Browse template categories</h2></div>
           <CategoryRow school={school} list={list} yearName={yn} />
         </>

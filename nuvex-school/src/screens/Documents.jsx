@@ -5,7 +5,8 @@ import { classOptions, feeSummary, useClasses } from "../data.js";
 import { recordByClass } from "./Students.jsx";
 import { StudentPicker } from "../pickers.jsx";
 import { DOC_TYPES, docName, DocPage, PrintJob } from "../docs.jsx";
-import { categoriesFor, Grid, templatesFor, Thumb } from "../gallery.jsx";
+import { categoriesFor, DesignPicker, Grid, templatesFor, Thumb } from "../gallery.jsx";
+import { DESIGNS, designFor } from "../designs.js";
 import { go, groupCode, longDate } from "../util.js";
 
 const chunks = (xs, n = 60) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -56,13 +57,19 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
   return students.map((st) => ({ type, st, cls: clsOf(st), d: per(st), extra }));
 }
 
-/** #/documents = all templates, #/documents/c/<category>, #/documents/issued, #/documents/<template> = make it. */
+/** #/documents = all templates, #/documents/c/<category>, #/documents/issued,
+ *  #/documents/<template>[/<design>] = pick one of its 15 designs and make it. */
 export default function Documents({ args = [] }) {
   const { school, role } = useSchool();
   const list = useMemo(() => templatesFor(school, role), [school, role]);
   const [a, b] = args;
   if (a && a !== "c" && a !== "issued") {
-    return <Page title={docName(a, school.kind)} back="documents"><Maker type={a} allowed={list.some((t) => t.id === a && t.href === "#/documents/" + a)} /></Page>;
+    const t = list.find((x) => x.id === a);
+    return (
+      <Page title={t ? t.name : "Template"} sub={t ? t.help + (t.official ? " Each printed copy gets a check code anyone can confirm." : "") : ""} back="documents">
+        {t ? <TemplatePage key={a + "/" + (b ?? "")} t={t} start={b == null ? null : Number(b)} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
+      </Page>
+    );
   }
   const tab = a === "issued" ? "issued" : "make";
   return (
@@ -90,7 +97,46 @@ function AllTemplates({ list, cat }) {
   );
 }
 
-function Maker({ type, allowed }) {
+/** One template: a big picture of the chosen design, all 15 designs to swipe through, then the form to fill it in. */
+function TemplatePage({ t, start }) {
+  const { school, year, can, reloadSchool } = useSchool();
+  const saved = designFor(school, t.id);
+  const [design, setDesign] = useState(designFor(school, t.id, start));
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const name = DESIGNS[design].name;
+  async function makeDefault() {
+    setSaving(true); setMsg("");
+    try {
+      await run(from("schools").update({ doc_designs: { ...(school.doc_designs || {}), [t.id]: design } }).eq("id", school.id));
+      await reloadSchool();
+      setMsg(`Done: every ${t.name.toLowerCase()} now prints in the ${name} design.`);
+    } catch (e) { setMsg(e.message); }
+    setSaving(false);
+  }
+  return (
+    <>
+      <figure className="maker-sample">
+        <Thumb school={school} type={t.id} yearName={year?.name} design={design} />
+        <figcaption><b>{name}</b> design · sample with made-up details</figcaption>
+      </figure>
+      <h2 className="sec-h">{DESIGNS.length} designs <span>Swipe, then tap one</span></h2>
+      <DesignPicker school={school} type={t.id} yearName={year?.name} value={design} saved={saved} onChange={(d) => { setDesign(d); setMsg(""); }} />
+      {can("admin") && design !== saved ? (
+        <button type="button" className="btn" disabled={saving} onClick={makeDefault}>{saving ? "Saving…" : `Use ${name} for every ${t.name.toLowerCase()}`}</button>
+      ) : null}
+      {msg ? <p className="note" role="status">{msg}</p> : null}
+      {t.go ? (
+        <div className="stack gap-top">
+          <p className="note">{`${t.name}s are printed from their own screen, in the school's design (${DESIGNS[saved].name}).`}{design !== saved ? (can("admin") ? ` Tap the button above to switch to ${name}.` : " Only an admin can change it.") : ""}</p>
+          <a className="btn pri" href={"#/" + t.go}>Go to {t.go.startsWith("fees") ? "Fees › Payments" : t.go.startsWith("staff") ? "Staff › Payroll" : "Exams"}</a>
+        </div>
+      ) : <Maker type={t.id} design={design} />}
+    </>
+  );
+}
+
+function Maker({ type, design }) {
   const ctx = useSchool();
   const { school, years, year, w } = ctx;
   const classes = useClasses();
@@ -130,20 +176,15 @@ function Maker({ type, allowed }) {
         out = pages.map((p) => ({ ...p, issued: rows.find((r) => r.student_id === p.st.id) }));
         setPages(out);
       }
-      setJob({ id: Date.now(), pages: out });
+      setJob({ id: Date.now(), pages: out.map((p) => ({ ...p, design })) });
     } catch (e2) { setErr(e2.message); }
     setBusy(false);
   }
 
-  if (!T || !allowed) return <Empty>This template doesn't exist, or your role can't make it. <a href="#/documents">See all templates</a></Empty>;
+  if (!T) return null;
   return (
     <>
-      {!pages ? (
-        <figure className="maker-sample">
-          <Thumb school={school} type={type} yearName={year?.name} />
-          <figcaption>{T.help} This is a sample: yours fills in with real details.{T.official ? " Each printed copy gets a check code anyone can confirm." : ""}</figcaption>
-        </figure>
-      ) : null}
+      <h2 className="sec-h">Who is it for?</h2>
       <form className="form" onSubmit={preview}>
         {found ? (
           <div className="chosen"><span>For <b>{found.name}</b> ({found.student_no})</span><button type="button" className="link" onClick={() => reset(() => setFound(null))}>Change</button></div>
@@ -178,7 +219,7 @@ function Maker({ type, allowed }) {
             <button className="btn pri" disabled={busy} onClick={print}>{busy ? "Please wait…" : pages.length > 1 ? `Print all ${pages.length} (or save as PDF)` : "Print or save as PDF"}</button>
           </div>
           {T.official ? <p className="note">{pages[0].issued ? "Recorded. Each paper carries its own number and check code." : "Printing records each paper under Issued and stamps it with a check code, so anyone can confirm it is real."}</p> : null}
-          <div className={"doc-preview" + (type === "id_card" ? " is-card" : "")}><DocPage school={school} page={pages[0]} /></div>
+          <div className={"doc-preview" + (type === "id_card" ? " is-card" : "")}><DocPage school={school} page={{ ...pages[0], design }} /></div>
           {pages.length > 1 ? <p className="note">Showing the first of {pages.length}.</p> : null}
         </>
       ) : null}
