@@ -1,10 +1,14 @@
 // Every paper the school prints, as templates that fill themselves in from the database.
 // A template gets { school, data } and returns one A4 page (or an ID card). The look follows the school's theme.
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { PrintArea } from "./ui.jsx";
 import { themeParts, themeVars } from "./themes.js";
 import { cellValue, colsFor, gpa } from "./grades.js";
 import { appUrl, DAYS, GENDER, groupCode, longDate, money } from "./util.js";
+import { DESIGNS, designFor, uprightCard } from "./designs.js";
+
+// Which of the 15 designs (designs.js) the page being drawn uses. Set by DocPage.
+const DesignCtx = createContext(0);
 
 export const DOC_TYPES = [
   { id: "report_card", name: "Report card", uniName: "Grade report", who: "student", official: true, help: "Marks for this year, with averages and attendance." },
@@ -23,10 +27,20 @@ export const DOC_TYPES = [
 ];
 export const docName = (t, kind) => { const d = DOC_TYPES.find((x) => x.id === t); return d ? (kind === "university" && d.uniName) || d.name : t; };
 
-/** Paper is always white with dark ink; only the accent colour and border style come from the theme. */
-function paperStyle(school) {
+/** Paper has dark ink on a light page. The colours come from the design, or from the school's look for designs that
+ *  keep the school's colour. */
+function paperStyle(school, design = 0) {
   const light = themeVars(themeParts(school.theme).id % 500); // the light twin of the school's theme
-  return { "--doc-accent": light["--pri"], "--doc-on": light["--on-pri"], "--doc-tint": light["--tint"], fontFamily: light["--font"] };
+  const d = DESIGNS[design] || DESIGNS[0];
+  const accent = d.own ? light["--pri"] : d.accent;
+  return {
+    "--doc-accent": accent, "--doc-on": d.own ? light["--on-pri"] : d.on, "--doc-tint": d.own ? light["--tint"] : d.tint,
+    "--doc-second": d.second || accent, "--doc-paper": d.paper || "#fff", fontFamily: d.font || light["--font"],
+  };
+}
+/** The attributes every paper's outer box gets: its design, and the school's shape only on the original design. */
+function paperAttrs(school, design) {
+  return { "data-design": design, "data-shape": design === 0 ? themeParts(school.theme).shape.id : undefined, style: paperStyle(school, design) };
 }
 
 function Letterhead({ school }) {
@@ -54,8 +68,10 @@ function Foot({ school, issued, signers = [school.head_name ? `${school.head_nam
 }
 
 function Sheet({ school, title, issued, signers, children, landscape }) {
+  const design = useContext(DesignCtx);
   return (
-    <article className={"doc" + (landscape ? " is-wide" : "")} data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
+    <article className={"doc" + (landscape ? " is-wide" : "")} {...paperAttrs(school, design)}>
+      <span className="doc-deco" aria-hidden="true" data-mark={(school.name || " ")[0]} />
       <Letterhead school={school} />
       {title ? <h1 className="doc-title">{title}</h1> : null}
       <div className="doc-body">{children}</div>
@@ -118,8 +134,9 @@ const TEMPLATES = {
     );
   },
   id_card({ school, st, cls, d }) {
+    const design = useContext(DesignCtx);
     return (
-      <article className="idcard" data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
+      <article className={"idcard" + (uprightCard(design) ? " is-up" : "")} {...paperAttrs(school, design)}>
         <header>{school.logo ? <img src={school.logo} alt="" /> : null}<strong>{school.name}</strong></header>
         <div className="idcard-b">
           {d.photo ? <img className="idcard-p" src={d.photo} alt="" /> : <span className="idcard-p">Photo</span>}
@@ -296,8 +313,9 @@ const TEMPLATES = {
   exam_card({ school, st, cls, d }) {
     const mine = d.papers.filter((p) => p.class_id === st.class_id);
     const seat = d.seats?.[st.id];
+    const design = useContext(DesignCtx);
     return (
-      <article className="excard" data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
+      <article className="excard" {...paperAttrs(school, design)}>
         <header>{school.logo ? <img src={school.logo} alt="" /> : null}<div><strong>{school.name}</strong><span>EXAMINATION CARD · {d.exam.name}</span></div></header>
         <div className="excard-b">
           {d.photos?.[st.id] ? <img className="idcard-p" src={d.photos[st.id]} alt="" /> : <span className="idcard-p">Photo</span>}
@@ -340,10 +358,10 @@ function PaperTable({ papers, small }) {
   );
 }
 
-/** One document page. `page` = { type, st?, cls?, d?, issued?, extra? } */
+/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design? } (no design = the school's choice). */
 export function DocPage({ school, page }) {
   const T = TEMPLATES[page.type];
-  return T ? <T school={school} extra={{}} {...page} /> : null;
+  return T ? <DesignCtx.Provider value={designFor(school, page.type, page.design)}><T school={school} extra={{}} {...page} /></DesignCtx.Provider> : null;
 }
 
 /**
