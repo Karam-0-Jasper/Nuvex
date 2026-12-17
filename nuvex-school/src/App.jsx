@@ -173,7 +173,7 @@ function Shell({ r }) {
   else if (top === "class") screen = <ClassPage id={r[1]} tab={r[2]} />;
   else if (top === "fees") screen = <Fees tab={r[1]} />;
   else if (top === "admissions") screen = <Admissions />;
-  else if (top === "documents") screen = <Documents />;
+  else if (top === "documents") screen = <Documents args={r.slice(1)} />;
   else if (top === "exams") screen = <Exams />;
   else if (top === "exam") screen = <ExamPage id={r[1]} tab={r[2]} />;
   else if (top === "staff") screen = <Staff tab={r[1]} />;

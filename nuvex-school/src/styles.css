@@ -405,3 +405,52 @@ a.row:active, button.row:active { background: var(--tint); }
 .excard footer { margin-top: auto; display: flex; justify-content: space-between; align-items: end; gap: 4mm; padding: 0 4mm; font-size: 8pt; color: #444; }
 .excard-sign { min-width: 45mm; border-top: 1px solid #333; padding-top: 1mm; text-align: center; }
 @media print { .print-only:has(.excard) { padding: 10mm 16mm; gap: 8mm; } }
+
+/* ── Template gallery (Home and the Templates tab) ──
+   Each card is a real template drawn at full size, then shrunk to fit with a CSS scale, so the picture is exactly
+   what prints. Cards are drawn only when they come near the screen (see Thumb in gallery.jsx). */
+.gal { display: grid; gap: 12px; padding: 4px 0 18px; }
+.gal-search { display: flex; align-items: center; gap: 10px; margin: 2px 12px 0; padding: 0 14px; min-height: 48px; border-radius: 999px; background: var(--tint); color: var(--mute); }
+.gal-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 12px 0; min-height: 0; font-size: 1rem; color: var(--ink); outline: none; }
+.gal-search:focus-within { outline: 3px solid var(--pri); outline-offset: 2px; }
+.gal-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 14px 0; }
+.gal-h h2 { margin: 0; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.01em; }
+.gal-h a { font-weight: 600; font-size: 0.93rem; white-space: nowrap; }
+.feed-h { margin: 6px 14px 10px; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.01em; }
+
+.thumb { position: relative; display: block; width: 100%; overflow: hidden; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgb(0 0 0 / 0.35); }
+.thumb.is-card { background: transparent; box-shadow: none; display: grid; place-items: start; }
+.thumb-in { position: absolute; top: 0; left: 0; transform-origin: top left; pointer-events: none; }
+.thumb-in > * { margin: 0 !important; }
+.thumb.is-card .thumb-in > * { box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.4); }
+
+.tcard { display: grid; gap: 7px; color: var(--ink); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.tcard b { font-size: 0.92rem; font-weight: 600; line-height: 1.25; }
+.tcard:active .thumb { transform: scale(0.97); }
+.tframe { display: grid; place-items: center; aspect-ratio: 794 / 1123; padding: 10px; border-radius: 12px; background: var(--tint); }
+
+/* Side-scrolling shelf: big cards, the next one peeks in so it's clear you can swipe. */
+.shelf { list-style: none; margin: 0; padding: 2px 14px 6px; display: grid; grid-auto-flow: column; grid-auto-columns: min(42%, 170px); gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 14px; scrollbar-width: none; align-items: start; }
+.shelf::-webkit-scrollbar { display: none; }
+.shelf li { scroll-snap-align: start; }
+
+.tgrid { list-style: none; margin: 0; padding: 0 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 12px; align-items: start; }
+.page .tgrid { padding: 0; }
+.gal-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
+.gal-chips::-webkit-scrollbar { display: none; }
+.gal-chips .chip { flex: none; display: inline-flex; align-items: center; text-decoration: none; color: inherit; border-radius: 999px; }
+.gal-chips .chip.is-on { color: var(--on-pri); }
+
+/* Category tiles: a coloured square with a tilted peek of one of its papers. */
+.cats { list-style: none; margin: 0; padding: 2px 14px 6px; display: grid; grid-auto-flow: column; grid-auto-columns: 96px; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.cats::-webkit-scrollbar { display: none; }
+.cat { display: grid; gap: 6px; justify-items: center; text-align: center; color: var(--ink); text-decoration: none; font-size: 0.82rem; overflow-wrap: anywhere; }
+.cat b { font-weight: 600; }
+.cat-art { position: relative; width: 96px; height: 96px; border-radius: 20px; overflow: hidden; background: linear-gradient(145deg, color-mix(in srgb, var(--cat) 78%, #fff), var(--cat)); background-color: var(--cat); }
+.cat-peek { position: absolute; left: 18px; top: 16px; width: 66px; transform: rotate(-8deg); }
+.cat-peek .thumb { border-radius: 4px; }
+
+.maker-sample { margin: 0 0 16px; display: grid; gap: 10px; justify-items: center; text-align: center; }
+.maker-sample .thumb { max-width: 240px; }
+.maker-sample .thumb.is-card { max-width: 300px; }
+.maker-sample figcaption { color: var(--mute); font-size: 0.93rem; max-width: 46ch; }

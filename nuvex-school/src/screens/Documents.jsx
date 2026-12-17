@@ -5,7 +5,8 @@ import { classOptions, feeSummary, useClasses } from "../data.js";
 import { recordByClass } from "./Students.jsx";
 import { StudentPicker } from "../pickers.jsx";
 import { DOC_TYPES, docName, DocPage, PrintJob } from "../docs.jsx";
-import { groupCode, longDate } from "../util.js";
+import { categoriesFor, Grid, templatesFor, Thumb } from "../gallery.jsx";
+import { go, groupCode, longDate } from "../util.js";
 
 const chunks = (xs, n = 60) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const inAll = async (table, col, ids, select = "*") => (await Promise.all(chunks(ids).map((part) => run(from(table).select(select).in(col, part).limit(20000))))).flat();
@@ -55,25 +56,45 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
   return students.map((st) => ({ type, st, cls: clsOf(st), d: per(st), extra }));
 }
 
-export default function Documents() {
-  const { school, can, years, year, w, role } = useSchool();
-  const [tab, setTab] = useState("make");
+/** #/documents = all templates, #/documents/c/<category>, #/documents/issued, #/documents/<template> = make it. */
+export default function Documents({ args = [] }) {
+  const { school, role } = useSchool();
+  const list = useMemo(() => templatesFor(school, role), [school, role]);
+  const [a, b] = args;
+  if (a && a !== "c" && a !== "issued") {
+    return <Page title={docName(a, school.kind)} back="documents"><Maker type={a} allowed={list.some((t) => t.id === a && t.href === "#/documents/" + a)} /></Page>;
+  }
+  const tab = a === "issued" ? "issued" : "make";
   return (
-    <Page title="Templates" sub="Pick one, choose who it's for: it fills itself in, ready to print or save as PDF">
-      <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={setTab} />
-      {tab === "make" ? <Maker /> : <Issued />}
+    <Page title="Templates" sub="Tap one, choose who it's for: it fills itself in, ready to print or save as PDF">
+      <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={(t) => go(t === "issued" ? "documents/issued" : "documents")} />
+      {tab === "make" ? <AllTemplates list={list} cat={a === "c" ? b : ""} /> : <Issued />}
     </Page>
   );
 }
 
-function Maker() {
+function AllTemplates({ list, cat }) {
+  const { school, year, can } = useSchool();
+  const cats = categoriesFor(list);
+  const c = cats.find((x) => x.id === cat);
+  const shown = c ? list.filter((t) => c.ids.includes(t.id)) : list;
+  return (
+    <>
+      <div className="chips gal-chips" role="group" aria-label="Category">
+        <a className={"chip" + (c ? "" : " is-on")} href="#/documents" aria-current={c ? undefined : "true"}>All</a>
+        {cats.map((x) => <a key={x.id} className={"chip" + (c?.id === x.id ? " is-on" : "")} href={"#/documents/c/" + x.id} aria-current={c?.id === x.id ? "true" : undefined}>{x.name}</a>)}
+      </div>
+      <Grid school={school} list={shown} yearName={year?.name} />
+      {can("admin") ? <p className="note">Want every paper in different colours or letters? <a href="#/settings/look">Change the school look</a> (1,000 to choose from).</p> : null}
+    </>
+  );
+}
+
+function Maker({ type, allowed }) {
   const ctx = useSchool();
-  const { school, can, years, year, w, role } = ctx;
+  const { school, years, year, w } = ctx;
   const classes = useClasses();
   const opts = useMemo(() => classOptions(classes.data, years, year), [classes.data, years, year]);
-  const canIssue = can("admin", "registrar", "bursar", "teacher");
-  const types = DOC_TYPES.filter((t) => (!t.roles || t.roles.includes(role)) && (!t.official || canIssue));
-  const [type, setType] = useState(null);
   const [clsId, setClsId] = useState("");
   const [who, setWho] = useState("all"); // "all" | student id
   const [found, setFound] = useState(null); // student chosen by search
@@ -114,20 +135,15 @@ function Maker() {
     setBusy(false);
   }
 
-  if (!type) {
-    return (
-      <ul className="tiles">
-        {types.map((t) => <li key={t.id}><button className="tile" onClick={() => { setType(t.id); setExtra({}); }}><b>{docName(t.id, school.kind)}{t.official ? <Pill>checkable</Pill> : null}</b><span>{t.help}</span></button></li>)}
-        <li><a className="tile" href="#/fees/payments"><b>Receipt</b><span>Open a payment under Fees to print its receipt.</span></a></li>
-        {can("admin", "bursar") ? <li><a className="tile" href="#/staff/payroll"><b>Payslip</b><span>Open Staff → Payroll to print payslips.</span></a></li> : null}
-        {can("admin", "registrar", "teacher") ? <li><a className="tile" href="#/exams"><b>Exam papers</b><span>Exam timetables, exam cards, seating lists and the WAEC list: open an exam under Exams.</span></a></li> : null}
-        {can("admin") ? <li><a className="tile" href="#/settings/look"><b>School look</b><span>1,000 ready-made looks (colour, letters, shape) for every paper and the public pages.</span></a></li> : null}
-      </ul>
-    );
-  }
+  if (!T || !allowed) return <Empty>This template doesn't exist, or your role can't make it. <a href="#/documents">See all templates</a></Empty>;
   return (
     <>
-      <div className="bar"><button className="link" onClick={() => reset(() => { setType(null); setFound(null); })}>‹ All documents</button><b>{docName(type, school.kind)}</b></div>
+      {!pages ? (
+        <figure className="maker-sample">
+          <Thumb school={school} type={type} yearName={year?.name} />
+          <figcaption>{T.help} This is a sample: yours fills in with real details.{T.official ? " Each printed copy gets a check code anyone can confirm." : ""}</figcaption>
+        </figure>
+      ) : null}
       <form className="form" onSubmit={preview}>
         {found ? (
           <div className="chosen"><span>For <b>{found.name}</b> ({found.student_no})</span><button type="button" className="link" onClick={() => reset(() => setFound(null))}>Change</button></div>
