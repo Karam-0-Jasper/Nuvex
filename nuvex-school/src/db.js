@@ -19,6 +19,10 @@ const MESSAGES = {
   bad_starter: "That ready-made set is not valid.",
   has_grades: "This course already has grades, so it can't be dropped here. Ask the registrar.",
   too_many_codes: "Too many unused join codes. Delete some first.",
+  leave_overlap: "There is already leave asked for or approved on some of those days. Change the dates, or cancel the other request first.",
+  staff_login: "That login is already tied to another staff record.",
+  not_a_login: "That login doesn't belong to this school.",
+  too_late: "This leave has already started or been decided, so it can't be taken back here. Ask the administrator.",
   storage_full: "This school has used all its file space. Delete old files, or ask Nuvex for more space.",
 };
 

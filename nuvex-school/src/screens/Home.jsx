@@ -51,6 +51,7 @@ export default function Home() {
   const s = stats.data || {};
   const waiting = [
     canWrite && s.pending > 0 && ["admissions", `${s.pending} new application${s.pending === 1 ? "" : "s"} waiting`],
+    s.leave_waiting > 0 && ["staff/leave", `${s.leave_waiting} leave request${s.leave_waiting === 1 ? "" : "s"} waiting`],
     can("admin", "registrar", "teacher") && stats.data && !(s.present || s.absent) && ["classes", "Attendance not taken yet today"],
   ].filter(Boolean);
   const close = useCallback(() => setWriting(false), []);
