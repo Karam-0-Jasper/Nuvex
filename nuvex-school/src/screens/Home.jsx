@@ -1,10 +1,13 @@
-// Home: one clean feed of the school's notices, newest first, like a social timeline. Nothing else unless something
-// is waiting for you (a slim line at the top). More notices load by themselves as you near the end, 10 at a time,
-// so a weak connection only fetches what is read. Admin and registrar post with the round + button.
-import { useCallback, useEffect, useRef, useState } from "react";
+// Home, the first screen after signing in. Like a design app's home: a search box, then "Templates you might like"
+// (pictures of real papers in this school's look, picked for your job), then template categories. Below that, the
+// school's notices as a feed, newest first. A slim line at the very top only when something is waiting for you.
+// More notices load by themselves as you near the end, 10 at a time, so a weak connection only fetches what is read.
+// Admin and registrar post with the round + button.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Form, Sheet, useSchool } from "../ui.jsx";
 import { ago, longDate } from "../util.js";
+import { CategoryRow, Grid, picksFor, searchTemplates, Shelf, templatesFor } from "../gallery.jsx";
 
 const PAGE = 10;
 const AUDIENCE = { all: "Everyone", staff: "Staff only", students: "Students & parents" };
@@ -57,8 +60,10 @@ export default function Home() {
   const close = useCallback(() => setWriting(false), []);
 
   return (
-    <section className="feed" aria-label="Notices">
+    <section className="feed" aria-label="Home">
       {waiting.map(([path, text]) => <a key={path} className="nudge iri" href={"#/" + path}><span>{text}</span><span aria-hidden="true">›</span></a>)}
+      <Gallery />
+      <h2 className="feed-h">School notices</h2>
       {first.stale ? <p className="feed-note warn">No connection: showing the last saved copy.</p> : null}
       {first.error && first.data == null ? <p className="feed-note bad-ink" role="alert">{first.error} <button className="link" onClick={first.reload}>Try again</button></p> : null}
       {first.data == null && !first.error ? <p className="feed-note">Loading…</p> : null}
@@ -95,6 +100,34 @@ export default function Home() {
         </Sheet>
       ) : null}
     </section>
+  );
+}
+
+/** The template part of Home: search, picks for this person's job, and categories. */
+function Gallery() {
+  const { school, role, year } = useSchool();
+  const [q, setQ] = useState("");
+  const list = useMemo(() => templatesFor(school, role), [school, role]);
+  const picks = useMemo(() => picksFor(list, role), [list, role]);
+  const found = q.trim() ? searchTemplates(list, q) : null;
+  const yn = year?.name;
+  return (
+    <div className="gal">
+      <label className="gal-search">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z" /></svg>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search templates" aria-label="Search templates" />
+      </label>
+      {found ? (
+        found.length ? <Grid school={school} list={found} yearName={yn} /> : <p className="feed-note">No template matches “{q.trim()}”. <a href="#/documents">See them all</a></p>
+      ) : (
+        <>
+          <div className="gal-h"><h2>Templates you might like</h2><a href="#/documents">See all</a></div>
+          <Shelf school={school} list={picks} yearName={yn} label="Templates you might like" />
+          <div className="gal-h"><h2>Browse template categories</h2></div>
+          <CategoryRow school={school} list={list} yearName={yn} />
+        </>
+      )}
+    </div>
   );
 }
 
