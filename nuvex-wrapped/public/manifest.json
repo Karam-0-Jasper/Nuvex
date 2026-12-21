@@ -1,0 +1,10 @@
+{
+  "name": "Nuvex Wrapped",
+  "short_name": "Wrapped",
+  "description": "Your year, wrapped.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0B14",
+  "theme_color": "#0B0B14",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,3 @@
+{
+  "functions": { "api/wrap.js": { "maxDuration": 120 } }
+}
