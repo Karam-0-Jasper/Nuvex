@@ -1,0 +1,460 @@
+/* Everything that comes out of the printer: A4 papers, ID cards and exam cards. First the plain paper every design
+   starts from, then the 15 designs, each copied from a real kind of paper. Sizes are millimetres and points because
+   this is paper. The drawings (crest, seal, frames, palm, cloth) are in paper-art.jsx. */
+
+/* ── The plain paper ── */
+.print-only { display: none; }
+.doc, .idcard, .excard { position: relative; overflow: hidden; color: #161616; background: var(--doc-paper, #fff); -webkit-print-color-adjust: exact; print-color-adjust: exact; font-feature-settings: "lnum"; }
+.doc { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 17mm 18mm 13mm; display: flex; flex-direction: column; gap: 6mm; font-size: 11pt; line-height: 1.5; }
+.doc.is-wide { width: 297mm; min-height: 210mm; }
+.doc > :not(.doc-deco), .idcard > :not(.doc-deco), .excard > :not(.doc-deco) { position: relative; z-index: 1; }
+.doc-deco { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.doc-deco::before, .doc-deco::after { position: absolute; }
+.doc-deco svg { position: absolute; display: block; }
+.art-fill { inset: 0; width: 100%; height: 100%; }
+.crest { flex: none; width: 17mm; height: 20mm; }
+.crest.is-logo { width: 20mm; height: 20mm; object-fit: contain; }
+
+.doc-head { display: flex; gap: 5mm; align-items: center; padding-bottom: 4mm; border-bottom: 0.5mm solid var(--doc-accent); }
+.doc-head div { flex: 1; min-width: 0; display: grid; gap: 0.5mm; }
+.doc-head strong { font-size: 19pt; line-height: 1.1; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.doc-head em { font-size: 10.5pt; }
+.doc-head address { font-style: normal; font-size: 8.5pt; line-height: 1.5; display: grid; text-align: right; max-width: 60mm; }
+.doc-title { margin: 0; font-size: 17pt; line-height: 1.15; font-weight: 700; color: var(--doc-accent); text-wrap: balance; font-family: inherit; }
+.doc-body { flex: 1; display: grid; gap: 4.5mm; align-content: start; }
+.doc-body p { margin: 0; max-width: 165mm; }
+.doc-body .doc-date { max-width: none; }
+.doc-facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; }
+.doc-facts > div { display: flex; gap: 3mm; align-items: baseline; padding: 1.1mm 0; border-bottom: 0.2mm solid #c4c4c4; }
+.doc-facts dt { flex: none; width: 29mm; font-size: 9pt; color: #4c4c4c; }
+.doc-facts dd { margin: 0; font-weight: 700; }
+.doc-t { width: 100%; border-collapse: collapse; font-size: 10pt; font-variant-numeric: tabular-nums lining-nums; }
+.doc-t th, .doc-t td { border: 0.2mm solid #a9a9a9; padding: 1.35mm 2mm; text-align: center; }
+.doc-t thead th { font-size: 8.5pt; font-weight: 700; color: var(--doc-accent); border-bottom: 0.5mm solid var(--doc-accent); vertical-align: bottom; }
+.doc-t thead th:first-child, .doc-t tbody th { text-align: left; }
+.doc-t tbody th { font-weight: 400; }
+.doc-t .is-avg { font-weight: 700; }
+.doc-t .is-fail { text-decoration: underline; text-underline-offset: 0.6mm; font-weight: 700; color: #a81414; }
+.doc-t.money td, .doc-t.money thead th:last-child { text-align: right; width: 35%; }
+.doc-t .is-total th, .doc-t .is-total td { font-weight: 700; border-top: 0.5mm solid #161616; }
+.doc-t.sign td { height: 9mm; }
+.doc-t.is-small { font-size: 8.5pt; }
+.doc-t.is-small th, .doc-t.is-small td { padding: 0.8mm 1.5mm; }
+.doc-sec { display: grid; gap: 1.5mm; break-inside: avoid; }
+.doc-sec h2 { margin: 0; font-size: 11.5pt; color: var(--doc-accent); font-family: inherit; }
+.doc-small { font-size: 8.5pt; line-height: 1.45; color: #4c4c4c; }
+.doc-big { font-size: 15pt; }
+.doc-date { text-align: right; }
+.doc-lines { display: grid; gap: 7mm; } .doc-lines i { border-bottom: 0.2mm solid #777; }
+.doc-foot { display: grid; gap: 5mm; }
+.doc-signs { display: flex; gap: 10mm; }
+.doc-signs span { flex: 1; max-width: 75mm; display: grid; gap: 1mm; align-content: start; font-size: 9pt; }
+.doc-signs i { height: 12mm; border-bottom: 0.25mm solid #333; }
+.doc-verify { margin: 0; font-size: 8pt; line-height: 1.45; color: #4c4c4c; }
+.doc-slip { margin-top: 6mm; border-top: 0.4mm dashed #777; padding-top: 4mm; display: grid; gap: 3mm; font-size: 9.2pt; }
+.doc[data-design="7"] .doc-slip { font-size: 7.8pt; }
+
+/* Papers with several tables (two years on a transcript, five days on a timetable) sit closer, to fit one page. */
+.doc:has(.doc-sec ~ .doc-sec) { gap: 4mm; }
+.doc:has(.doc-sec ~ .doc-sec) .doc-body { gap: 3mm; }
+.doc:has(.doc-sec ~ .doc-sec) .doc-sec { gap: 0.8mm; }
+.doc.doc:not([data-design="6"]):has(.doc-sec ~ .doc-sec) .doc-t :is(th, td) { padding-block: 0.55mm; font-size: 9pt; }
+.doc:has(.doc-sec ~ .doc-sec) .doc-signs i { height: 9mm; }
+/* Ten or more subjects: thinner rows, so a report card still fits one page. */
+.doc.doc:not([data-design="6"]) .doc-t:not(.sign):has(tbody tr:nth-child(10)) :is(th, td) { padding-block: 0.6mm; line-height: 1.25; }
+/* Blank columns are for writing in, so they keep their side lines in every design. */
+.doc .doc-t.sign td:empty { border-left: 0.2mm solid #aaa; }
+
+/* Certificates: the body is the whole page. */
+.doc-body:has(.doc-cert) { align-content: center; }
+.doc-cert { display: grid; justify-items: center; text-align: center; gap: 4mm; }
+.doc-cert h1 { margin: 0 0 3mm; font-size: 32pt; line-height: 1.05; color: var(--doc-accent); font-family: inherit; }
+.doc-cert h2 { margin: 0; min-width: 150mm; padding: 0 6mm 1mm; font: 400 44pt/1.15 "NS Script", cursive; border-bottom: 0.25mm solid #777; }
+.doc-cert h3 { margin: 0; font-size: 17pt; font-family: inherit; }
+
+.idcard { width: 86mm; height: 54mm; border-radius: 3mm; box-shadow: inset 0 0 0 0.25mm #9a9a9a; display: flex; flex-direction: column; font-size: 8pt; line-height: 1.3; break-inside: avoid; }
+.idcard.is-up { width: 54mm; height: 86mm; }
+.idcard .crest { width: 6.5mm; height: 7.6mm; }
+.idcard header { display: flex; align-items: center; gap: 2mm; padding: 2.5mm 3.5mm 2mm; color: var(--doc-accent); font-size: 10pt; line-height: 1.1; }
+.idcard header strong { text-wrap: balance; }
+.idcard-b { flex: 1; min-height: 0; display: flex; gap: 3.5mm; padding: 1mm 3.5mm 2mm; }
+.idcard-p { flex: none; width: 23mm; height: 29mm; object-fit: cover; display: grid; place-items: center; background: #ececea; color: #83837f; font-size: 7pt; }
+.idcard-b div { min-width: 0; display: grid; align-content: start; gap: 0.5mm; }
+.idcard-b b { font-size: 12pt; line-height: 1.1; margin-bottom: 0.8mm; }
+.id-no { font-size: 10pt; font-variant-numeric: tabular-nums; }
+.id-ice { margin-top: 1mm; font-size: 6.8pt; color: #4c4c4c; }
+.idcard footer { padding: 1.3mm 3.5mm; font-size: 6pt; line-height: 1.25; color: #4c4c4c; border-top: 0.2mm solid #bbb; }
+.idcard.is-up header { flex-direction: column; justify-content: center; text-align: center; padding-top: 4mm; }
+.idcard.is-up .idcard-b { flex-direction: column; align-items: center; text-align: center; gap: 2mm; }
+.idcard.is-up .idcard-b div { justify-items: center; }
+.idcard.is-up .idcard-p { width: 24mm; height: 28mm; }
+.idcard.is-up footer { text-align: center; }
+
+/* Exam card: two to an A4 page */
+.excard { width: 178mm; min-height: 128mm; box-shadow: inset 0 0 0 0.35mm #555; display: flex; flex-direction: column; gap: 3mm; font-size: 10pt; line-height: 1.4; break-inside: avoid; padding-bottom: 4mm; }
+.excard .crest { width: 11mm; height: 13mm; }
+.excard header { display: flex; align-items: center; gap: 3.5mm; margin: 0 5mm; padding: 4mm 0 3mm; border-bottom: 0.5mm solid var(--doc-accent); }
+.excard header div { display: grid; }
+.excard header strong { font-size: 14pt; line-height: 1.15; }
+.excard header span { font-size: 9.5pt; }
+.excard-b { display: flex; gap: 5mm; padding: 0 5mm; }
+.excard-b dl { flex: 1; margin: 0; display: grid; align-content: start; }
+.excard-b dl div { display: flex; gap: 2mm; padding: 0.6mm 0; }
+.excard-b dt { width: 22mm; color: #4c4c4c; }
+.excard-b dd { margin: 0; }
+.excard .doc-t { width: auto; margin: 0 5mm; }
+.excard footer { margin-top: auto; display: flex; justify-content: space-between; align-items: end; gap: 4mm; padding: 0 5mm; font-size: 8pt; color: #333; }
+.excard-sign { min-width: 45mm; border-top: 0.25mm solid #333; padding-top: 1mm; }
+
+/* ── 0 Classic: crest, name, address on the right, one rule. ── */
+.idcard[data-design="0"] header { border-bottom: 0.5mm solid var(--doc-accent); margin: 0 3.5mm 2mm; padding-inline: 0; }
+
+/* ── 1 Newspaper: the school's name is the masthead, with a dateline between rules. ── */
+[data-design="1"] .crest { display: none; }
+.doc[data-design="1"] .doc-head { flex-direction: column; gap: 3mm; padding: 0; border: 0; align-items: stretch; }
+.doc[data-design="1"] .doc-head div { justify-items: center; text-align: center; }
+.doc[data-design="1"] .doc-head strong { font-size: 33pt; line-height: 1.02; letter-spacing: -0.02em; }
+.doc[data-design="1"] .doc-head address { max-width: none; display: flex; justify-content: space-between; border-top: 1mm solid #161616; border-bottom: 0.25mm solid #161616; padding: 1.4mm 0; box-shadow: 0 -0.8mm 0 #fff inset, 0 -1.8mm 0 -0.0mm #fff, 0 -2.1mm 0 #161616; }
+.doc[data-design="1"] .doc-title { color: #161616; font-size: 25pt; letter-spacing: -0.015em; }
+.doc[data-design="1"] .doc-facts { grid-template-columns: repeat(3, 1fr); gap: 2mm 0; border-block: 0.25mm solid #161616; padding: 2.5mm 0; }
+.doc[data-design="1"] .doc-facts:has(> :nth-child(4):last-child), .doc[data-design="4"] .doc-facts:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr); }
+.doc[data-design="1"] .doc-facts:has(> :nth-child(4):last-child) > div:last-child { border-left: 0.2mm solid #888; padding-left: 3mm; }
+.doc[data-design="1"] .doc-facts > div { display: block; border: 0; border-left: 0.2mm solid #888; padding: 0 3mm; }
+.doc[data-design="1"] .doc-facts > div:nth-child(3n + 1) { border: 0; padding-left: 0; }
+.doc[data-design="1"] .doc-facts dt { width: auto; font-size: 8pt; }
+.doc[data-design="1"] .doc-t th, .doc[data-design="1"] .doc-t td { border-width: 0 0 0.2mm; }
+.doc[data-design="1"] .doc-t thead th { color: #161616; border-top: 1mm solid #161616; border-bottom: 0.25mm solid #161616; }
+.idcard[data-design="1"] header { justify-content: center; text-align: center; margin: 3mm 3.5mm 2mm; padding: 1.5mm 0; border-top: 0.8mm solid #161616; border-bottom: 0.25mm solid #161616; color: #161616; font-size: 12pt; }
+.idcard[data-design="1"] .idcard-b { flex-direction: row-reverse; justify-content: space-between; }
+.idcard[data-design="1"] .idcard-p { height: 25mm; width: 20mm; }
+.excard[data-design="1"] header { justify-content: center; text-align: center; border-bottom: 0.25mm solid #161616; }
+.excard[data-design="1"] header strong { font-size: 21pt; }
+.excard[data-design="1"] .doc-t th, .excard[data-design="1"] .doc-t td { border-width: 0 0 0.2mm; }
+
+/* ── 2 Crest: formal and centred, details on dotted leaders. ── */
+.doc[data-design="2"] .doc-head { flex-direction: column; text-align: center; gap: 2.5mm; border: 0; padding: 0 0 4mm; border-bottom: 1mm double var(--doc-accent); }
+.doc[data-design="2"] .doc-head div { justify-items: center; }
+.doc[data-design="2"] .crest { width: 18mm; height: 21mm; } .doc[data-design="2"] .crest.is-logo { width: 21mm; }
+.doc[data-design="2"] { padding-top: 13mm; gap: 5mm; }
+.doc[data-design="2"] .doc-head strong { font-size: 23pt; }
+.doc[data-design="2"] .doc-head address { max-width: none; display: flex; gap: 6mm; justify-content: center; }
+.doc[data-design="2"] .doc-title { text-align: center; font-weight: 400; font-size: 21pt; }
+.doc[data-design="2"] .doc-facts > div { justify-content: space-between; border-bottom: 0.3mm dotted #666; }
+.doc[data-design="2"] .doc-facts dt { width: auto; font-style: italic; font-size: 10pt; }
+.doc[data-design="2"] .doc-t th, .doc[data-design="2"] .doc-t td { border-width: 0 0 0.2mm; border-color: #bbb; }
+.doc[data-design="2"] .doc-t thead th { border-bottom: 0.3mm solid var(--doc-accent); font-style: italic; font-weight: 400; font-size: 9.5pt; }
+.doc[data-design="2"] .doc-signs { justify-content: center; } .doc[data-design="2"] .doc-signs span { text-align: center; }
+.idcard[data-design="2"] .crest { width: 11mm; height: 13mm; }
+.idcard[data-design="2"] header { padding-top: 3.5mm; padding-bottom: 1mm; }
+.idcard[data-design="2"] .idcard-p { width: 22mm; height: 26mm; }
+.excard[data-design="2"] header { flex-direction: column; text-align: center; gap: 1mm; border-bottom: 1mm double var(--doc-accent); }
+.excard[data-design="2"] header div { justify-items: center; }
+
+/* ── 3 Spine: the school's name runs up a solid spine, like a book on a shelf. ── */
+[data-design="3"] { --crest-bg: var(--doc-on); --crest-ink: var(--doc-accent); }
+.doc[data-design="3"] { padding: 17mm 15mm 13mm 40mm; }
+.doc[data-design="3"] .doc-head { position: absolute; inset: 0 auto 0 0; width: 27mm; padding: 12mm 0; flex-direction: column; justify-content: space-between; border: 0; background: var(--doc-accent); color: var(--doc-on); }
+.doc[data-design="3"] .doc-head div { flex: 1; align-content: center; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 215mm; }
+.doc.is-wide[data-design="3"] .doc-head div { max-height: 150mm; }
+.doc[data-design="3"] .doc-head strong { font: 600 35pt/1 "NS Condensed", "Arial Narrow", sans-serif; letter-spacing: 0; }
+.doc.is-wide[data-design="3"] .doc-head strong { font-size: 28pt; }
+.doc[data-design="3"] .doc-head em { font-size: 11pt; font-style: normal; }
+.doc[data-design="3"] .doc-head address { position: absolute; left: 40mm; top: 9mm; width: max-content; max-width: none; display: flex; gap: 5mm; color: #4c4c4c; font-size: 8pt; }
+.doc[data-design="3"] .doc-title { margin-top: 4mm; font-size: 30pt; letter-spacing: -0.025em; line-height: 1; }
+.doc[data-design="3"] .doc-t th, .doc[data-design="3"] .doc-t td { border-width: 0 0 0.2mm; padding-inline: 1.5mm; }
+.idcard[data-design="3"] { padding-left: 15mm; }
+.idcard[data-design="3"] header { position: absolute; inset: 0 auto 0 0; width: 15mm; writing-mode: vertical-rl; transform: rotate(180deg); background: var(--doc-accent); color: var(--doc-on); justify-content: center; padding: 3mm 0; border-radius: 0 3mm 3mm 0; }
+.idcard[data-design="3"] .crest { display: none; }
+.idcard[data-design="3"] header strong { font: 600 14pt/1 "NS Condensed", sans-serif; max-height: 48mm; }
+.idcard[data-design="3"] .idcard-b { padding-top: 4mm; }
+.excard[data-design="3"] { padding-left: 21mm; }
+.excard[data-design="3"] header { position: absolute; inset: 0 auto 0 0; width: 21mm; margin: 0; writing-mode: vertical-rl; transform: rotate(180deg); background: var(--doc-accent); color: var(--doc-on); border: 0; justify-content: center; padding: 0; }
+.excard[data-design="3"] header .crest { display: none; }
+.excard[data-design="3"] header strong { font: 600 21pt/1.05 "NS Condensed", sans-serif; }
+.excard[data-design="3"] .excard-b { padding-top: 6mm; }
+
+/* ── 4 Plain: no crest, no rules. Big title, small everything else. ── */
+[data-design="4"] .crest { display: none; }
+.doc[data-design="4"] { padding: 18mm 20mm 14mm; }
+.doc.doc[data-design="4"]:has(.doc-sec ~ .doc-sec) .doc-head { padding-bottom: 4mm; }
+.doc[data-design="4"] .doc-head { border: 0; padding-bottom: 16mm; align-items: start; }
+.doc[data-design="4"] .doc-head strong { font-size: 12pt; letter-spacing: 0; }
+.doc[data-design="4"] .doc-head em { font-style: normal; font-size: 9pt; color: #4c4c4c; }
+.doc[data-design="4"] .doc-head address { text-align: left; min-width: 45mm; }
+.doc[data-design="4"] .doc-title { font-size: 38pt; line-height: 1; letter-spacing: -0.035em; margin-bottom: 4mm; }
+.doc[data-design="4"] .doc-facts { grid-template-columns: repeat(3, 1fr); gap: 4mm 6mm; }
+.doc[data-design="4"] .doc-facts > div { display: block; border: 0; padding: 0; }
+.doc[data-design="4"] .doc-facts dt { font-size: 8pt; }
+.doc[data-design="4"] .doc-facts dd { font-size: 11.5pt; }
+.doc[data-design="4"] .doc-t th, .doc[data-design="4"] .doc-t td { border: 0; padding-block: 1.6mm; }
+.doc[data-design="4"] .doc-t th:first-child { padding-left: 0; }
+.doc[data-design="4"] .doc-t thead th { color: #4c4c4c; font-weight: 400; border-bottom: 0.3mm solid #161616; }
+.doc[data-design="4"] .doc-t .is-avg { color: var(--doc-accent); }
+.doc[data-design="4"] .doc-cert { justify-items: start; text-align: left; }
+.doc[data-design="4"] .doc-cert h1 { font-size: 21pt; letter-spacing: -0.02em; }
+.doc[data-design="4"] .doc-cert h2 { font: 700 58pt/1 "NS Sans", sans-serif; letter-spacing: -0.045em; border: 0; padding: 0; }
+.idcard[data-design="4"] { padding-left: 37mm; }
+.idcard[data-design="4"] .idcard-p { position: absolute; inset: 0 auto 0 -37mm; top: -15mm; width: 33mm; height: 54mm; border-radius: 3mm 0 0 3mm; }
+.idcard[data-design="4"] header { height: 15mm; align-items: start; padding: 4mm 3.5mm 0 0; font-size: 8.5pt; color: #161616; }
+.idcard[data-design="4"] .idcard-b { padding: 0 3.5mm 0 0; }
+.idcard[data-design="4"] .idcard-b b { font-size: 16pt; letter-spacing: -0.03em; line-height: 0.98; margin-bottom: 1.5mm; color: var(--doc-accent); }
+.idcard[data-design="4"] footer { border: 0; padding: 0 3.5mm 2.5mm 0; }
+.excard[data-design="4"] header { border: 0; padding-top: 6mm; }
+.excard[data-design="4"] header strong { font-size: 10pt; }
+.excard[data-design="4"] header span { font-size: 20pt; line-height: 1.05; font-weight: 700; letter-spacing: -0.03em; color: var(--doc-accent); }
+.excard[data-design="4"] .doc-t th, .excard[data-design="4"] .doc-t td { border: 0; }
+.excard[data-design="4"] .doc-t thead th { border-bottom: 0.3mm solid #161616; color: #4c4c4c; }
+
+/* ── 5 Engraved: banknote waves around the page. ── */
+.doc[data-design="5"] { padding: 21mm 23mm 19mm; gap: 4mm; }
+.doc[data-design="5"] .crest { width: 14mm; height: 16.5mm; }
+.doc[data-design="5"] .doc-head { flex-direction: column; text-align: center; border: 0; gap: 2mm; padding: 0; }
+.doc[data-design="5"] .doc-head div { justify-items: center; }
+.doc[data-design="5"] .doc-head strong { font-size: 20pt; }
+.doc[data-design="5"] .doc-head address { max-width: none; display: flex; gap: 5mm; justify-content: center; }
+.doc[data-design="5"] .doc-title { text-align: center; font-size: 25pt; font-weight: 400; }
+.doc[data-design="5"] .doc-facts > div { border: 0; padding: 0.6mm 0; }
+.doc[data-design="5"] .doc-t { border: 0.5mm solid var(--doc-accent); font-size: 9.5pt; }
+.doc[data-design="5"] .doc-t th, .doc[data-design="5"] .doc-t td { border-width: 0 0.2mm; border-color: var(--doc-accent); padding-block: 1.1mm; }
+.doc[data-design="5"] .doc-t thead th { border-bottom: 0.3mm solid var(--doc-accent); }
+.doc[data-design="5"] .doc-cert { gap: 2.5mm; } .doc.is-wide[data-design="5"] { gap: 3mm; }
+.idcard[data-design="5"] { padding: 2.2mm; box-shadow: inset 0 0 0 0.25mm #9a9a9a, inset 0 0 0 1.4mm var(--doc-paper), inset 0 0 0 1.9mm var(--doc-accent), inset 0 0 0 2.4mm var(--doc-paper), inset 0 0 0 2.6mm var(--doc-accent); }
+.idcard[data-design="5"] header { justify-content: center; padding: 2mm 3mm 1mm; }
+.idcard[data-design="5"] .idcard-p { width: 20mm; height: 25mm; }
+.idcard[data-design="5"] footer { border: 0; text-align: center; padding-bottom: 1.8mm; }
+.excard[data-design="5"] { padding: 3.5mm 3.5mm 6mm; box-shadow: inset 0 0 0 1.2mm var(--doc-paper), inset 0 0 0 2mm var(--doc-accent), inset 0 0 0 2.8mm var(--doc-paper), inset 0 0 0 3.1mm var(--doc-accent); }
+.excard[data-design="5"] header { justify-content: center; border: 0; }
+
+/* ── 6 Copybook: a page from an exercise book. The words sit on its lines, --ln apart. ── */
+.doc[data-design="6"] { --ln: 8mm; }
+.doc[data-design="6"]:has(.doc-t:not(.sign) tbody tr:nth-child(7)) { --ln: 6.8mm; }
+.doc[data-design="6"]:has(.doc-t:not(.sign) tbody tr:nth-child(10)), .doc[data-design="6"]:has(.doc-sec ~ .doc-sec) { --ln: 6.2mm; }
+.doc[data-design="6"] { padding: 14mm 15mm 10mm 34mm; gap: var(--ln); }
+.doc[data-design="6"] .doc-deco::before { content: ""; left: 28mm; top: 0; bottom: 0; width: 0.8mm; border-left: 0.3mm solid #d9606a; border-right: 0.3mm solid #d9606a; }
+.doc[data-design="6"] .doc-deco { background: radial-gradient(circle at 12mm 50%, #d8d8d6 0 2.7mm, transparent 2.8mm) 0 28mm / 24mm 80mm repeat-y; }
+.doc[data-design="6"] .doc-head { border: 0.6mm solid var(--doc-accent); padding: 4mm 5mm; }
+.doc[data-design="6"] .doc-head strong { font-size: 17pt; }
+.doc[data-design="6"] .doc-title { font-size: 21pt; }
+.doc[data-design="6"] .doc-body { gap: var(--ln); line-height: var(--ln); background: repeating-linear-gradient(transparent 0 calc(var(--ln) - 0.25mm), #a9c3de calc(var(--ln) - 0.25mm) var(--ln)); margin-left: -34mm; margin-right: -15mm; padding-left: 34mm; padding-right: 15mm; }
+.doc[data-design="6"] .doc-body p { line-height: var(--ln); }
+.doc[data-design="6"] .doc-facts > div { border: 0; padding: 0; height: var(--ln); }
+.doc[data-design="6"] .doc-facts dt { width: 25mm; }
+.doc[data-design="6"] .doc-t th, .doc[data-design="6"] .doc-t td { border: 0; padding-block: 0; height: var(--ln); line-height: calc(var(--ln) - 0.5mm); }
+.doc[data-design="6"] .doc-t thead th { border: 0; }
+.doc[data-design="6"] .doc-t.sign td { height: var(--ln); border-left: 0.25mm solid #a9c3de; }
+.doc[data-design="6"] .doc-t .is-total th, .doc[data-design="6"] .doc-t .is-total td { border: 0; }
+.doc[data-design="6"] .doc-sec { gap: 0; } .doc[data-design="6"] .doc-sec h2 { line-height: var(--ln); }
+.doc[data-design="6"] .doc-lines { gap: 0; } .doc[data-design="6"] .doc-lines i { height: var(--ln); border: 0; }
+.doc[data-design="6"] .doc-slip { margin: 0; gap: 0; padding: 0; border: 0; background: linear-gradient(#777, #777) 0 0 / 100% 0.3mm no-repeat; }
+/* On certificates only the name is ruled, with the four lines children learn handwriting on. */
+.doc[data-design="6"] .doc-body:has(.doc-cert) { background: none; line-height: 1.5; } .doc[data-design="6"] .doc-cert p { line-height: 1.5; }
+.doc[data-design="6"] .doc-cert h2 { box-sizing: border-box; width: 200mm; height: 24mm; padding: 0; border: 0; line-height: 25mm; background: linear-gradient(#a9c3de 0 0) 0 0 / 100% 0.3mm no-repeat, linear-gradient(#e3a3a8 0 0) 0 8mm / 100% 0.25mm no-repeat, linear-gradient(#e3a3a8 0 0) 0 16mm / 100% 0.25mm no-repeat, linear-gradient(#a9c3de 0 0) 0 100% / 100% 0.3mm no-repeat; }
+.idcard[data-design="6"] { background: repeating-linear-gradient(#fff 0 4.8mm, #bcd0e4 4.8mm 5mm); padding-left: 9mm; }
+.idcard[data-design="6"] .doc-deco::before { content: ""; left: 7mm; top: 0; bottom: 0; width: 0.5mm; border-left: 0.25mm solid #d9606a; border-right: 0.25mm solid #d9606a; }
+.idcard[data-design="6"] header { height: 10mm; padding-block: 0; padding-left: 1.5mm; }
+.idcard[data-design="6"] .idcard-b { padding-left: 1.5mm; padding-top: 2mm; }
+.idcard[data-design="6"] .idcard-b div { gap: 0; line-height: 5mm; margin-top: -2.2mm; }
+.idcard[data-design="6"] .idcard-b b { line-height: 5mm; margin: 0; white-space: nowrap; } .idcard[data-design="6"] .id-ice { margin: 0; }
+.idcard[data-design="6"] footer { border: 0; padding-left: 1.5mm; }
+.excard[data-design="6"] { padding-left: 17mm; background: repeating-linear-gradient(#fff 0 6.8mm, #c3d5e6 6.8mm 7mm); }
+.excard[data-design="6"] .doc-deco::before { content: ""; left: 14mm; top: 0; bottom: 0; width: 0.7mm; border-left: 0.3mm solid #d9606a; border-right: 0.3mm solid #d9606a; }
+.excard[data-design="6"] .doc-t, .excard[data-design="6"] header { background: #fff; }
+
+/* ── 7 Printout: continuous computer paper, green bars and tear-off holes. ── */
+[data-design="7"] .crest { display: none; }
+.doc[data-design="7"] { padding: 14mm 23mm 12mm; font-size: 10pt; }
+.doc[data-design="7"] .doc-deco { background:
+  radial-gradient(circle at 50% 50%, #cfcfca 0 2mm, transparent 2.1mm) 0 0 / 13mm 12.7mm repeat-y,
+  radial-gradient(circle at 50% 50%, #cfcfca 0 2mm, transparent 2.1mm) 100% 0 / 13mm 12.7mm repeat-y; }
+.doc[data-design="7"] .doc-deco::before { content: ""; inset: 0 13mm; border: dashed #a5a5a0; border-width: 0 0.25mm; }
+.doc[data-design="7"] .doc-head { border: 0; padding: 0; align-items: start; }
+.doc[data-design="7"] .doc-head strong { font-size: 14pt; letter-spacing: 0; }
+.doc[data-design="7"] .doc-head em { font-style: normal; font-size: 10pt; }
+.doc[data-design="7"] .doc-title { font-size: 14pt; color: #161616; padding: 2mm 0; border-block: 0.3mm dashed #161616; }
+.doc[data-design="7"] .doc-facts > div { border: 0; padding: 0.3mm 0; }
+.doc[data-design="7"] .doc-facts dt { width: 34mm; font-size: 10pt; } .doc[data-design="7"] .doc-facts dt::after { content: ":"; }
+.doc[data-design="7"] .doc-t { font-size: 9.5pt; }
+[data-design="7"] .doc-t th, [data-design="7"] .doc-t td { border: 0; }
+[data-design="7"] .doc-t thead th { color: #161616; border-bottom: 0.3mm dashed #161616; }
+[data-design="7"] .doc-t tbody tr:nth-child(odd) { background: var(--doc-tint); }
+.doc[data-design="7"] .doc-t.sign td { border-left: 0.2mm solid #b9c9b8; }
+.doc[data-design="7"] .doc-t .is-total th, .doc[data-design="7"] .doc-t .is-total td { border-top: 0.3mm dashed #161616; }
+.doc[data-design="7"] .doc-cert { justify-items: start; text-align: left; background: repeating-linear-gradient(var(--doc-tint) 0 11mm, transparent 11mm 22mm); padding: 5mm; }
+.doc[data-design="7"] .doc-cert h1 { font-size: 24pt; color: #161616; } .doc[data-design="7"] .doc-cert h2 { font: 700 32pt/1.2 "NS Typewriter", monospace; border: 0; padding: 0; }
+.idcard[data-design="7"] { padding-left: 9mm; background: radial-gradient(circle at 4.5mm 50%, #cfcfca 0 1.3mm, transparent 1.4mm) 0 0 / 100% 9mm, repeating-linear-gradient(var(--doc-tint) 0 4.5mm, #fff 4.5mm 9mm); }
+.idcard[data-design="7"] .doc-deco::before { content: ""; left: 9mm; top: 0; bottom: 0; border-left: 0.25mm dashed #a5a5a0; }
+.idcard[data-design="7"] header { color: #161616; font-size: 9.5pt; }
+.idcard[data-design="7"] .idcard-b b { font-size: 11pt; }
+.idcard[data-design="7"] footer { border: 0; }
+.excard[data-design="7"] { padding-left: 12mm; background: radial-gradient(circle at 6mm 50%, #cfcfca 0 1.9mm, transparent 2mm) 0 0 / 100% 12.8mm #fff; }
+.excard[data-design="7"] .doc-deco::before { content: ""; left: 12mm; top: 0; bottom: 0; border-left: 0.25mm dashed #a5a5a0; }
+.excard[data-design="7"] header { border-bottom: 0.3mm dashed #161616; }
+
+/* ── 8 Navy & gold: certificate stock with the school's round seal. ── */
+.art-seal { width: 33mm; height: 33mm; right: 17mm; top: 14mm; }
+.doc[data-design="8"] .doc-deco::before { content: ""; inset: 7mm; border: 0.35mm solid var(--doc-second); }
+.doc[data-design="8"] .crest { display: none; }
+.doc[data-design="8"] .crest.is-logo { display: block; }
+.doc[data-design="8"] .doc-head { min-height: 27mm; padding: 0 40mm 5mm 0; border-bottom: 0.35mm solid var(--doc-second); }
+.doc[data-design="8"] .doc-head { flex-wrap: wrap; align-content: center; gap: 1.5mm 5mm; }
+.doc[data-design="8"] .doc-head strong { color: var(--doc-accent); font-size: 21pt; }
+.doc[data-design="8"] .doc-head address { flex-basis: 100%; max-width: none; display: flex; gap: 5mm; text-align: left; }
+.doc[data-design="8"] .doc-title { font-size: 23pt; font-weight: 400; }
+.doc[data-design="8"] .doc-facts { gap: 0; border: 0.3mm solid var(--doc-second); }
+.doc[data-design="8"] .doc-facts > div { border: 0; padding: 1.3mm 3mm; }
+.doc[data-design="8"] .doc-t th, .doc[data-design="8"] .doc-t td { border-width: 0 0 0.2mm; border-color: var(--doc-second); }
+.doc[data-design="8"] .doc-t thead th { background: var(--doc-accent); color: #f3e6bf; border: 0; }
+.idcard[data-design="8"] { background: var(--doc-accent); color: #fff; box-shadow: inset 0 0 0 1.6mm var(--doc-accent), inset 0 0 0 1.8mm var(--doc-second); --crest-bg: var(--doc-second); --crest-ink: var(--doc-accent); }
+.idcard[data-design="8"] header { color: #f3e6bf; padding: 4mm 5mm 1.5mm; }
+.idcard[data-design="8"] .idcard-b { padding-inline: 5mm; } .idcard[data-design="8"] .idcard-p { width: 20mm; height: 25mm; }
+.idcard[data-design="8"] .id-ice, .idcard[data-design="8"] footer { color: #cdd3df; } .idcard[data-design="8"] footer { border: 0; padding: 0 5mm 3mm; }
+.excard[data-design="8"] header { margin: 0; padding: 4mm 5mm; background: var(--doc-accent); color: #fff; border-bottom: 0.8mm solid var(--doc-second); --crest-bg: var(--doc-second); --crest-ink: var(--doc-accent); }
+
+/* ── 9 Palm: one frond growing in from the corner. ── */
+.art-palm { width: 135mm; height: 135mm; right: -28mm; bottom: -22mm; opacity: 0.13; }
+.doc[data-design="9"] .doc-head { border: 0; padding-bottom: 2mm; align-items: start; }
+.doc[data-design="9"] .doc-head strong { font-size: 21pt; color: var(--doc-accent); }
+.doc[data-design="9"] .doc-title { font-size: 27pt; font-weight: 400; letter-spacing: -0.015em; padding-top: 4mm; }
+.doc[data-design="9"] .doc-facts > div { border-bottom: 0.25mm solid var(--doc-second); }
+.doc[data-design="9"] .doc-t th, .doc[data-design="9"] .doc-t td { border-width: 0 0 0.2mm; border-color: #b5c1a4; }
+.doc[data-design="9"] .doc-t thead th { border-bottom: 0.5mm solid var(--doc-accent); }
+.idcard[data-design="9"] { background: var(--doc-tint); }
+.idcard[data-design="9"] .idcard-p { background: #d3ddc8; }
+.idcard[data-design="9"] .art-palm { width: 62mm; height: 62mm; right: -17mm; bottom: -14mm; opacity: 0.22; }
+.idcard[data-design="9"] header { text-align: left; align-items: flex-start; }
+.idcard[data-design="9"] .idcard-b { align-items: flex-start; text-align: left; } .idcard.is-up[data-design="9"] .idcard-b div { justify-items: start; }
+.idcard[data-design="9"] footer { border: 0; text-align: left; }
+.excard[data-design="9"] .art-palm { width: 88mm; height: 88mm; right: -20mm; bottom: -20mm; }
+.excard[data-design="9"] header { border: 0; }
+.excard[data-design="9"] .doc-t th, .excard[data-design="9"] .doc-t td { border-width: 0 0 0.2mm; border-color: #b5c1a4; }
+
+/* ── 10 Heritage: an old diploma in blackletter on cream stock. ── */
+.doc[data-design="10"] { padding: 16mm 22mm 15mm; gap: 4mm; }
+.doc[data-design="10"] .crest { width: 14mm; height: 16.5mm; }
+.doc[data-design="10"] .doc-deco::before { content: ""; inset: 8mm; border: 0.9mm solid var(--doc-accent); }
+.doc[data-design="10"] .doc-deco::after { content: ""; inset: 10mm; border: 0.25mm solid var(--doc-second); }
+.doc[data-design="10"] .doc-head { flex-direction: column; text-align: center; border: 0; padding: 0; gap: 2mm; }
+.doc[data-design="10"] .doc-head div { justify-items: center; }
+.doc[data-design="10"] .doc-head strong { font: 400 33pt/1.05 "NS Blackletter", "Old English Text MT", serif; color: var(--doc-accent); letter-spacing: 0; }
+.doc[data-design="10"] .doc-head address { max-width: none; display: flex; gap: 5mm; justify-content: center; font-style: italic; }
+.doc[data-design="10"] .doc-title { text-align: center; font-weight: 400; font-size: 18pt; font-style: italic; color: #2b2018; border-block: 0.25mm solid var(--doc-second); padding: 1.8mm 0; }
+.doc[data-design="10"] .doc-facts > div { border-bottom: 0.25mm dotted var(--doc-second); }
+.doc[data-design="10"] .doc-t th, .doc[data-design="10"] .doc-t td { border-width: 0 0 0.2mm; border-color: #cdb78d; padding-block: 1.1mm; }
+.doc[data-design="10"] .doc-t thead th { border-block: 0.3mm solid var(--doc-accent); font-weight: 400; font-style: italic; font-size: 9.5pt; }
+.doc[data-design="10"] .doc-cert h1 { font: 400 36pt/1 "NS Blackletter", serif; } .doc.is-wide[data-design="10"] { gap: 3mm; } .doc[data-design="10"] .doc-cert { gap: 2.5mm; }
+.doc.is-wide[data-design="10"] .doc-head strong { font: 700 17pt/1.1 "NS Caslon", serif; }
+.idcard[data-design="10"] { box-shadow: inset 0 0 0 1.3mm var(--doc-paper), inset 0 0 0 1.8mm var(--doc-accent); padding: 2mm; }
+.idcard[data-design="10"] header { justify-content: center; padding-top: 2mm; } .idcard[data-design="10"] .crest { display: none; }
+.idcard[data-design="10"] header strong { font: 400 15pt/1 "NS Blackletter", serif; }
+.idcard[data-design="10"] .idcard-p { width: 20mm; height: 25mm; background: #ece0c6; }
+.idcard[data-design="10"] footer { border: 0; text-align: center; font-style: italic; padding-bottom: 1.5mm; }
+.excard[data-design="10"] header { justify-content: center; border-bottom: 0.3mm solid var(--doc-second); } .excard[data-design="10"] header strong { font: 400 20pt/1.1 "NS Blackletter", serif; color: var(--doc-accent); }
+.excard[data-design="10"] .idcard-p { background: #ece0c6; }
+
+/* ── 11 Poster: the title is the picture. ── */
+[data-design="11"] .crest:not(.is-logo) { display: none; }
+.doc[data-design="11"] .doc-title { order: -1; margin: -3mm -1mm 0; font: 400 61pt/0.98 "NS Poster", Impact, sans-serif; text-transform: uppercase; letter-spacing: -0.005em; color: #111; }
+.doc[data-design="11"] .doc-head { padding: 2.5mm 0; border-block: 1.2mm solid #111; }
+.doc[data-design="11"] .doc-head .crest { width: 11mm; height: 11mm; }
+.doc[data-design="11"] .doc-head strong { font-size: 14pt; } .doc[data-design="11"] .doc-head em { font-style: normal; font-size: 9pt; }
+.doc[data-design="11"] .doc-facts > div { border-bottom: 0.4mm solid #111; }
+.doc[data-design="11"] .doc-t th, .doc[data-design="11"] .doc-t td { border-width: 0 0 0.25mm; border-color: #111; }
+.doc[data-design="11"] .doc-t thead th { color: #111; border-bottom: 1.2mm solid #111; }
+.doc[data-design="11"] .doc-cert { justify-items: start; text-align: left; gap: 3mm; }
+.doc[data-design="11"] .doc-cert h1 { font: 400 26pt/1 "NS Poster", sans-serif; text-transform: uppercase; } .doc[data-design="11"] .doc-cert h2 { font: 400 74pt/1.02 "NS Poster", Impact, sans-serif; text-transform: uppercase; border: 0; padding: 0; }
+.idcard[data-design="11"] { background: #111; color: #fff; box-shadow: none; }
+.idcard[data-design="11"] header { color: #fff; font-size: 8.5pt; padding-top: 3.5mm; }
+.idcard[data-design="11"] .idcard-b b { font: 400 21pt/1 "NS Poster", Impact, sans-serif; text-transform: uppercase; }
+.idcard[data-design="11"] .id-ice, .idcard[data-design="11"] footer { color: #c9c9c9; } .idcard[data-design="11"] footer { border: 0; padding-bottom: 2.5mm; }
+.excard[data-design="11"] header { border-bottom: 1.2mm solid #111; flex-direction: row; } .excard[data-design="11"] header strong { font-size: 10pt; }
+.excard[data-design="11"] header span { font: 400 25pt/1.05 "NS Poster", Impact, sans-serif; text-transform: uppercase; }
+.excard[data-design="11"] .doc-t th, .excard[data-design="11"] .doc-t td { border-width: 0 0 0.25mm; border-color: #111; } .excard[data-design="11"] .doc-t thead th { color: #111; }
+
+/* ── 12 Country cloth: a woven band across the top, one narrow strip at the foot. ── */
+.art-cloth { left: 0; top: 0; width: 100%; height: 26mm; }
+.doc[data-design="12"] { padding-top: 34mm; padding-bottom: 17mm; }
+.doc[data-design="12"] .doc-deco::after { content: ""; inset: auto 0 0; height: 5mm; background: repeating-linear-gradient(90deg, #1f2f56 0 7mm, #efe4cc 7mm 9mm, #b4532a 9mm 13mm, #efe4cc 13mm 15mm, #d39b32 15mm 18mm); }
+.doc[data-design="12"] .doc-head { border: 0; padding: 0; }
+.doc[data-design="12"] .doc-head strong { font: 600 27pt/1 "NS Condensed", "Arial Narrow", sans-serif; }
+.doc[data-design="12"] .doc-title { font: 600 25pt/1.05 "NS Condensed", sans-serif; color: var(--doc-second); }
+.doc[data-design="12"] .doc-facts > div { border-bottom: 0.4mm solid var(--doc-tint); }
+.doc[data-design="12"] .doc-t th, .doc[data-design="12"] .doc-t td { border-width: 0 0 0.3mm; border-color: #d9ccb0; }
+.doc[data-design="12"] .doc-t thead th { border-bottom: 0.7mm solid var(--doc-accent); }
+.doc.is-wide[data-design="12"] .art-cloth { height: 22mm; } .doc.is-wide[data-design="12"] { padding-top: 29mm; }
+.idcard[data-design="12"] .art-cloth { height: 12mm; }
+.idcard[data-design="12"] { padding-top: 11mm; } .idcard[data-design="12"] .crest { display: none; }
+.idcard[data-design="12"] header { padding: 3.5mm 3mm 1mm; } .idcard[data-design="12"] header strong { font: 600 13pt/1 "NS Condensed", sans-serif; }
+.idcard[data-design="12"] footer { border: 0; }
+.excard[data-design="12"] { padding-top: 13mm; } .excard[data-design="12"] .art-cloth { height: 13mm; }
+.excard[data-design="12"] header { border: 0; padding-bottom: 0; } .excard[data-design="12"] header strong { font: 600 20pt/1.05 "NS Condensed", sans-serif; }
+.excard[data-design="12"] .doc-t th, .excard[data-design="12"] .doc-t td { border-width: 0 0 0.3mm; border-color: #d9ccb0; }
+
+/* ── 13 Airmail: striped envelope edge, and the crest is the stamp. ── */
+[data-design="13"] { --edge: repeating-linear-gradient(115deg, var(--doc-second) 0 5mm, #fff 5mm 8mm, var(--doc-accent) 8mm 13mm, #fff 13mm 16mm); }
+.doc[data-design="13"] { padding: 17mm 19mm 14mm; }
+.doc[data-design="13"] .doc-deco { background: var(--edge); }
+.doc[data-design="13"] .doc-deco::before { content: ""; inset: 5mm; background: #fff; }
+.doc[data-design="13"] .doc-head { border: 0; align-items: start; flex-direction: row-reverse; padding: 0 0 2mm; min-height: 30mm; }
+.doc[data-design="13"] .doc-head address { order: 1; text-align: left; align-self: end; max-width: none; position: absolute; left: 0; top: 21mm; display: flex; gap: 5mm; }
+.doc[data-design="13"] .crest { box-sizing: content-box; padding: 3.5mm; background: radial-gradient(circle, #fff 0 0.75mm, transparent 0.8mm) -1.25mm -1.25mm / 2.5mm 2.5mm, var(--doc-tint); background-clip: border-box; width: 18mm; height: 21mm; background: #fff; border: 1mm dotted #9fb0c4; }
+.doc[data-design="13"] .doc-head strong, .doc[data-design="13"] .doc-title { font-family: "NS Condensed", "Arial Narrow", sans-serif; font-weight: 600; }
+.doc[data-design="13"] .doc-head strong { font-size: 25pt; }
+.doc[data-design="13"] .doc-title { font-size: 25pt; color: var(--doc-second); }
+.doc[data-design="13"] .doc-facts > div { border-bottom: 0.25mm solid var(--doc-accent); }
+.doc[data-design="13"] .doc-t th, .doc[data-design="13"] .doc-t td { border-color: #b9c8da; }
+.idcard[data-design="13"] { padding: 2.5mm; background: linear-gradient(#fff, #fff) 50% / calc(100% - 5mm) calc(100% - 5mm) no-repeat, repeating-linear-gradient(115deg, var(--doc-second) 0 3mm, #fff 3mm 5mm, var(--doc-accent) 5mm 8mm, #fff 8mm 10mm); }
+.idcard[data-design="13"] header { padding: 2mm 3mm 1.5mm; flex-direction: row-reverse; justify-content: space-between; } .idcard[data-design="13"] header strong { font: 600 13pt/1 "NS Condensed", sans-serif; }
+.idcard[data-design="13"] .idcard-p { width: 20mm; height: 24mm; } .idcard[data-design="13"] footer { border: 0; padding-block: 0 1mm; }
+.excard[data-design="13"] { padding: 4mm 4mm 7mm; box-shadow: none; background: linear-gradient(#fff, #fff) 50% / calc(100% - 8mm) calc(100% - 8mm) no-repeat, var(--edge); }
+.excard[data-design="13"] header { border: 0; flex-direction: row-reverse; justify-content: space-between; } .excard[data-design="13"] header strong { font: 600 20pt/1.05 "NS Condensed", sans-serif; color: var(--doc-accent); }
+
+/* ── 14 Official form: boxed cells, a black title bar, a space for office use. ── */
+.doc[data-design="14"] { padding: 13mm 14mm 12mm; gap: 0; }
+.doc[data-design="14"] .doc-head { border: 0.5mm solid #161616; padding: 0; gap: 0; align-items: stretch; }
+.doc[data-design="14"] .crest { box-sizing: content-box; padding: 3mm 4mm; width: 14mm; height: 16.5mm; border-right: 0.25mm solid #161616; }
+.doc[data-design="14"] .doc-head div { padding: 3mm 4mm; align-content: center; }
+.doc[data-design="14"] .doc-head strong { font-size: 15pt; } .doc[data-design="14"] .doc-head em { font-style: normal; font-size: 9pt; }
+.doc[data-design="14"] .doc-head address { text-align: left; width: 48mm; padding: 2.5mm 3mm; border-left: 0.25mm solid #161616; align-content: start; font-size: 8pt; }
+.doc[data-design="14"] .doc-title { margin-top: 0; background: #161616; color: #fff; font-size: 14pt; padding: 2mm 4mm; }
+.doc[data-design="14"] .doc-body { border: solid #161616; border-width: 0 0.5mm 0.5mm; padding: 0 0 4mm; gap: 4mm; }
+.doc[data-design="14"] .doc-body > :not(.doc-facts):not(.doc-t) { margin-inline: 4mm; } .doc[data-design="14"] .doc-body > :first-child:not(.doc-facts):not(.doc-t) { margin-top: 5mm; }
+.doc[data-design="14"] .doc-facts { counter-reset: cell; gap: 0; border-bottom: 0.25mm solid #161616; }
+.doc[data-design="14"] .doc-facts ~ .doc-facts { border-top: 0.25mm solid #161616; }
+.doc[data-design="14"] .doc-facts > div { counter-increment: cell; display: block; border: 0; border-top: 0.25mm solid #161616; padding: 1mm 2.5mm 1.5mm 4mm; min-height: 11mm; }
+.doc[data-design="14"] .doc-facts > div:nth-child(-n + 2) { border-top: 0; } .doc[data-design="14"] .doc-facts > div:nth-child(even) { border-left: 0.25mm solid #161616; }
+.doc[data-design="14"] .doc-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.doc[data-design="14"] .doc-facts dt { width: auto; font-size: 7.5pt; } .doc[data-design="14"] .doc-facts dt::before { content: counter(cell) ". "; }
+.doc[data-design="14"] .doc-body > .doc-t { margin-top: -4mm; } .doc[data-design="14"] .doc-body > .doc-t:first-child { margin-top: 0; }
+[data-design="14"] .doc-t th, [data-design="14"] .doc-t td { border-color: #161616; }
+[data-design="14"] .doc-t thead th { color: #161616; background: #e9e9e7; border-bottom-width: 0.25mm; }
+.doc[data-design="14"] .doc-body > .doc-t th:first-child, .doc[data-design="14"] .doc-body > .doc-t td:first-child { border-left: 0; } .doc[data-design="14"] .doc-body > .doc-t th:last-child, .doc[data-design="14"] .doc-body > .doc-t td:last-child { border-right: 0; }
+.doc[data-design="14"] .doc-foot { border: solid #161616; border-width: 0 0.5mm 0.5mm; padding: 0 0 2.5mm; gap: 2.5mm; }
+.doc[data-design="14"] .doc-signs { gap: 0; border-bottom: 0.25mm solid #161616; } .doc[data-design="14"] .doc-signs span { max-width: none; display: flex; flex-direction: column-reverse; padding: 1mm 4mm; font-size: 8pt; } .doc[data-design="14"] .doc-signs span + span { border-left: 0.25mm solid #161616; } .doc[data-design="14"] .doc-signs i { border: 0; }
+.doc[data-design="14"] .doc-signs:empty { border: 0; } .doc[data-design="14"] .doc-verify { padding-inline: 4mm; }
+.doc[data-design="14"] .doc-cert { margin-top: 0 !important; } .doc.is-wide[data-design="14"] .doc-body { border-top: 0; }
+.idcard[data-design="14"] { border-radius: 2mm; box-shadow: inset 0 0 0 0.4mm #161616; }
+.idcard[data-design="14"] header { background: #161616; color: #fff; padding-block: 1.8mm; border-radius: 2mm 2mm 0 0; --crest-bg: #fff; --crest-ink: #161616; }
+.idcard[data-design="14"] .idcard-b { padding: 0; gap: 0; } .idcard[data-design="14"] .idcard-p { width: 25mm; height: auto; border-right: 0.25mm solid #161616; }
+.idcard[data-design="14"] .idcard-b div { flex: 1; gap: 0; align-content: stretch; } .idcard[data-design="14"] .idcard-b div > * { margin: 0; padding: 0 2.5mm; display: grid; align-content: center; border-bottom: 0.2mm solid #161616; } .idcard[data-design="14"] .idcard-b div > :last-child { border: 0; }
+.idcard[data-design="14"] .idcard-b b { font-size: 10.5pt; } .idcard[data-design="14"] footer { border-top: 0.25mm solid #161616; }
+.excard[data-design="14"] { box-shadow: inset 0 0 0 0.5mm #161616; }
+.excard[data-design="14"] header { margin: 0; background: #161616; color: #fff; border: 0; padding: 3mm 5mm; --crest-bg: #fff; --crest-ink: #161616; }
+.excard[data-design="14"] .excard-b dl div { border-bottom: 0.2mm solid #161616; }
+
+/* ── On screen: the preview before printing. ── */
+.doc-preview { overflow-x: auto; background: var(--desk); padding: 16px; margin-inline: calc(-1 * var(--pad)); }
+.doc-preview .doc { box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); zoom: 0.43; }
+@media (min-width: 700px) { .doc-preview .doc { zoom: 0.8; } }
+.doc-preview.is-card { display: grid; place-items: center; }
+
+@media print {
+  @page { size: A4; margin: 0; }
+  body { background: #fff; }
+  body > :not(.print-only) { display: none !important; }
+  .print-only { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6mm; }
+  .print-only:has(.idcard) { padding: 10mm; }
+  .print-only:has(.excard) { padding: 10mm 16mm; gap: 8mm; }
+  .print-only > * { flex: none; }
+  .print-only .doc { break-after: page; margin: 0; }
+  .print-only .doc.is-wide { transform: rotate(90deg) translate(0, -210mm); transform-origin: top left; width: 297mm; height: 210mm; margin-bottom: 87mm; }
+}

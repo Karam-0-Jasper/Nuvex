@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Empty, Field, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, feeSummary, useClasses } from "../data.js";
@@ -62,12 +62,12 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
 export default function Documents({ args = [] }) {
   const { school, role } = useSchool();
   const list = useMemo(() => templatesFor(school, role), [school, role]);
-  const [a, b] = args;
+  const [a, b, studentId] = args; // <type>/<design number>, <type>/for/<student id>, c/<category> or issued
   if (a && a !== "c" && a !== "issued") {
     const t = list.find((x) => x.id === a);
     return (
-      <Page title={t ? t.name : "Template"} sub={t ? t.help + (t.official ? " Each printed copy gets a check code anyone can confirm." : "") : ""} back="documents">
-        {t ? <TemplatePage key={a + "/" + (b ?? "")} t={t} start={b == null ? null : Number(b)} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
+      <Page title={t ? t.name : "Template"} sub={t ? t.help + (t.official ? " Each printed copy gets a check code anyone can confirm." : "") : ""} back={b === "for" ? `student/${studentId}` : "documents"}>
+        {t ? <TemplatePage key={args.join("/")} t={t} start={b == null || b === "for" ? null : Number(b)} studentId={b === "for" ? studentId : null} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
       </Page>
     );
   }
@@ -98,19 +98,20 @@ function AllTemplates({ list, cat }) {
 }
 
 /** One template: a big picture of the chosen design, all 15 designs to swipe through, then the form to fill it in. */
-function TemplatePage({ t, start }) {
+function TemplatePage({ t, start, studentId }) {
   const { school, year, can, reloadSchool } = useSchool();
   const saved = designFor(school, t.id);
   const [design, setDesign] = useState(designFor(school, t.id, start));
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const name = DESIGNS[design].name;
+  const noun = t.name.startsWith("ID") ? t.name : t.name.toLowerCase();
   async function makeDefault() {
     setSaving(true); setMsg("");
     try {
       await run(from("schools").update({ doc_designs: { ...(school.doc_designs || {}), [t.id]: design } }).eq("id", school.id));
       await reloadSchool();
-      setMsg(`Done: every ${t.name.toLowerCase()} now prints in the ${name} design.`);
+      setMsg(`Done: every ${noun} now prints in the ${name} design.`);
     } catch (e) { setMsg(e.message); }
     setSaving(false);
   }
@@ -118,12 +119,12 @@ function TemplatePage({ t, start }) {
     <>
       <figure className="maker-sample">
         <Thumb school={school} type={t.id} yearName={year?.name} design={design} />
-        <figcaption><b>{name}</b> design · sample with made-up details</figcaption>
+        <figcaption><b>{name}</b>, filled in with made-up details</figcaption>
       </figure>
-      <h2 className="sec-h">{DESIGNS.length} designs <span>Swipe, then tap one</span></h2>
+      <h2 className="sec-h">{DESIGNS.length} designs <span>Swipe sideways, tap to choose</span></h2>
       <DesignPicker school={school} type={t.id} yearName={year?.name} value={design} saved={saved} onChange={(d) => { setDesign(d); setMsg(""); }} />
       {can("admin") && design !== saved ? (
-        <button type="button" className="btn" disabled={saving} onClick={makeDefault}>{saving ? "Saving…" : `Use ${name} for every ${t.name.toLowerCase()}`}</button>
+        <button type="button" className="btn" disabled={saving} onClick={makeDefault}>{saving ? "Saving…" : `Use ${name} for every ${noun}`}</button>
       ) : null}
       {msg ? <p className="note" role="status">{msg}</p> : null}
       {t.go ? (
@@ -131,12 +132,12 @@ function TemplatePage({ t, start }) {
           <p className="note">{`${t.name}s are printed from their own screen, in the school's design (${DESIGNS[saved].name}).`}{design !== saved ? (can("admin") ? ` Tap the button above to switch to ${name}.` : " Only an admin can change it.") : ""}</p>
           <a className="btn pri" href={"#/" + t.go}>Go to {t.go.startsWith("fees") ? "Fees › Payments" : t.go.startsWith("staff") ? "Staff › Payroll" : "Exams"}</a>
         </div>
-      ) : <Maker type={t.id} design={design} />}
+      ) : <Maker type={t.id} design={design} studentId={studentId} />}
     </>
   );
 }
 
-function Maker({ type, design }) {
+function Maker({ type, design, studentId }) {
   const ctx = useSchool();
   const { school, years, year, w } = ctx;
   const classes = useClasses();
@@ -151,6 +152,13 @@ function Maker({ type, design }) {
   const [err, setErr] = useState("");
   const [searching, setSearching] = useState(false);
   const T = DOC_TYPES.find((t) => t.id === type);
+  // Opened from a student's page: that student is already chosen.
+  const from_ = useLoad(studentId && T?.who === "student" ? `${school.id}:students:one:${studentId}` : null, async () => {
+    const rows = await run(from("students").select("*").eq("id", studentId).eq("school_id", school.id));
+    if (!rows.length) throw new Error("That student no longer exists.");
+    return rows[0];
+  });
+  useEffect(() => { if (from_.data) setFound(from_.data); }, [from_.data]);
   const cls = classes.data?.find((c) => c.id === clsId);
   const inClass = useLoad(clsId ? `${school.id}:students:class:${clsId}` : null, () => run(from("students").select("*").eq("school_id", school.id).eq("class_id", clsId).eq("status", "active").order("name").limit(2000)));
 

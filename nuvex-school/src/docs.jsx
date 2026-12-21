@@ -5,7 +5,8 @@ import { PrintArea } from "./ui.jsx";
 import { themeParts, themeVars } from "./themes.js";
 import { cellValue, colsFor, gpa } from "./grades.js";
 import { appUrl, DAYS, GENDER, groupCode, longDate, money } from "./util.js";
-import { DESIGNS, designFor, uprightCard } from "./designs.js";
+import { DESIGNS, designFor, loadLetters, uprightCard } from "./designs.js";
+import { Art, Crest } from "./paper-art.jsx";
 
 // Which of the 15 designs (designs.js) the page being drawn uses. Set by DocPage.
 const DesignCtx = createContext(0);
@@ -38,20 +39,18 @@ function paperStyle(school, design = 0) {
     "--doc-second": d.second || accent, "--doc-paper": d.paper || "#fff", fontFamily: d.font || light["--font"],
   };
 }
-/** The attributes every paper's outer box gets: its design, and the school's shape only on the original design. */
-function paperAttrs(school, design) {
-  return { "data-design": design, "data-shape": design === 0 ? themeParts(school.theme).shape.id : undefined, style: paperStyle(school, design) };
-}
+/** The attributes every paper's outer box gets: its design and that design's colours and letters. */
+const paperAttrs = (school, design) => ({ "data-design": design, style: paperStyle(school, design) });
 
 function Letterhead({ school }) {
   return (
     <header className="doc-head">
-      {school.logo ? <img src={school.logo} alt="" /> : <span className="doc-mark">{school.name[0]}</span>}
+      <Crest school={school} />
       <div>
         <strong>{school.name}</strong>
         {school.motto ? <em>{school.motto}</em> : null}
-        <small>{[school.address, school.phone, school.email].filter(Boolean).join(" · ")}</small>
       </div>
+      <address>{[school.address, school.phone, school.email].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</address>
     </header>
   );
 }
@@ -71,7 +70,7 @@ function Sheet({ school, title, issued, signers, children, landscape }) {
   const design = useContext(DesignCtx);
   return (
     <article className={"doc" + (landscape ? " is-wide" : "")} {...paperAttrs(school, design)}>
-      <span className="doc-deco" aria-hidden="true" data-mark={(school.name || " ")[0]} />
+      <Art school={school} design={design} wide={landscape} />
       <Letterhead school={school} />
       {title ? <h1 className="doc-title">{title}</h1> : null}
       <div className="doc-body">{children}</div>
@@ -137,12 +136,17 @@ const TEMPLATES = {
     const design = useContext(DesignCtx);
     return (
       <article className={"idcard" + (uprightCard(design) ? " is-up" : "")} {...paperAttrs(school, design)}>
-        <header>{school.logo ? <img src={school.logo} alt="" /> : null}<strong>{school.name}</strong></header>
+        <Art school={school} design={design} card />
+        <header><Crest school={school} /><strong>{school.name}</strong></header>
         <div className="idcard-b">
           {d.photo ? <img className="idcard-p" src={d.photo} alt="" /> : <span className="idcard-p">Photo</span>}
-          <div><b>{st.name}</b><span>{st.student_no}</span><span>{cls?.name}</span><span>{cls?.year}</span>{st.guardian_phone ? <span>In an emergency: {st.guardian_phone}</span> : null}</div>
+          <div>
+            <b>{st.name}</b><span className="id-no">{st.student_no}</span>
+            <span className="id-cls">{cls?.name}</span><span className="id-yr">{cls?.year}</span>
+            {st.guardian_phone ? <span className="id-ice">Emergency {st.guardian_phone}</span> : null}
+          </div>
         </div>
-        <footer>STUDENT · If found, please return to {school.name}{school.phone ? `, ${school.phone}` : ""}</footer>
+        <footer>Student. If found, return to the school{school.phone ? ` or call ${school.phone}` : ""}.</footer>
       </article>
     );
   },
@@ -255,7 +259,7 @@ const TEMPLATES = {
       <Sheet school={school} title={extra.subject || "Notice"} signers={[school.head_name ? `${school.head_name}, Head of School` : "Head of School"]}>
         <p className="doc-date">{todayLong()}</p><p>Dear parents and guardians of {cls.name},</p>
         {(extra.body || "").split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}
-        <div className="doc-slip"><p>✂ Please cut here, fill in and return to the school.</p>
+        <div className="doc-slip"><p>Cut here, fill in and return to the school.</p>
           <p>Student's name: ______________________________ &nbsp; Class: {cls.name}</p>
           <p>I have read the letter about “{extra.subject}”. &nbsp; ☐ I agree &nbsp; ☐ I do not agree</p>
           <p>Parent or guardian's name and signature: ______________________________ &nbsp; Date: ____________</p></div>
@@ -316,7 +320,8 @@ const TEMPLATES = {
     const design = useContext(DesignCtx);
     return (
       <article className="excard" {...paperAttrs(school, design)}>
-        <header>{school.logo ? <img src={school.logo} alt="" /> : null}<div><strong>{school.name}</strong><span>EXAMINATION CARD · {d.exam.name}</span></div></header>
+        <Art school={school} design={design} card />
+        <header><Crest school={school} /><div><strong>{school.name}</strong><span>Examination card, {d.exam.name}</span></div></header>
         <div className="excard-b">
           {d.photos?.[st.id] ? <img className="idcard-p" src={d.photos[st.id]} alt="" /> : <span className="idcard-p">Photo</span>}
           <dl>
@@ -324,7 +329,7 @@ const TEMPLATES = {
             <div><dt>Number</dt><dd>{st.student_no}</dd></div>
             <div><dt>{school.kind === "university" ? "Programme" : "Class"}</dt><dd>{cls?.name}</dd></div>
             {seat ? <div><dt>Seat</dt><dd><b>{seat.room} · seat {seat.seat}</b></dd></div> : null}
-            {d.cleared ? <div><dt>Fees</dt><dd><b>Cleared ✓</b></dd></div> : null}
+            {d.cleared ? <div><dt>Fees</dt><dd><b>Cleared</b></dd></div> : null}
           </dl>
         </div>
         {mine.length ? <PaperTable papers={mine} small /> : null}
@@ -370,8 +375,11 @@ export function DocPage({ school, page }) {
  */
 export function PrintJob({ school, pages }) {
   useEffect(() => {
-    const t = setTimeout(() => window.print(), 300); // give photos and logos a moment to paint
-    return () => clearTimeout(t);
-  }, []);
+    // Wait for the design's letters (at most 4 seconds on a slow connection), then give photos a moment to paint.
+    let live = true, t;
+    const late = new Promise((r) => setTimeout(r, 4000));
+    Promise.race([loadLetters([...new Set(pages.map((p) => designFor(school, p.type, p.design)))]), late]).then(() => { if (live) t = setTimeout(() => window.print(), 300); });
+    return () => { live = false; clearTimeout(t); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <PrintArea>{pages.map((p, i) => <DocPage key={i} school={school} page={p} />)}</PrintArea>;
 }

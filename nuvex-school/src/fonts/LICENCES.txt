@@ -1,0 +1,11 @@
+These fonts are cut down to the letters the app needs (Latin-1). All are under the SIL Open Font License 1.1
+(https://openfontlicense.org), which allows using, changing and bundling them.
+
+familjen.woff2     Familjen Grotesk   Copyright 2021 The Familjen Grotesk Project Authors
+caslon-*.woff2     Libre Caslon Text  Copyright 2012 The Libre Caslon Text Project Authors
+blackletter.woff2  changed copy of a font by j. "mach" wust (2010) and Peter Wiegel (2009), renamed as its licence asks
+script.woff2       Pinyon Script      Copyright 2022 The PinyonScript Project Authors
+courier-*.woff2    Courier Prime      Copyright 2015 The Courier Prime Project Authors
+anton.woff2        Anton              Copyright 2020 The Anton Project Authors
+barlow-600.woff2   Barlow Condensed   Copyright 2017 The Barlow Project Authors
+zilla-*.woff2      Zilla Slab         Copyright 2017, The Mozilla Foundation

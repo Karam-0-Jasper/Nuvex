@@ -6,6 +6,8 @@ import { cellValue, colsFor, parseScore, scoreMap, SUGGESTED } from "../grades.j
 import { DAYS, downloadCsv, go, longDate, today } from "../util.js";
 import { startersFor, starterSummary } from "../starters.js";
 
+const plural = (n) => `${n} student${n === 1 ? "" : "s"}`;
+
 export default function Classes() {
   const { school, can, years, year, w, me, reloadYears } = useSchool();
   const classes = useClasses();
@@ -31,7 +33,7 @@ export default function Classes() {
         {list.length ? (
           <ul className="list">
             {list.slice().sort((a, b) => Number(isMine(b)) - Number(isMine(a))).map((c) => (
-              <Row key={c.id} href={`#/class/${c.id}`} title={c.name} sub={[`${counts.data?.[c.id] || 0} students`, name(c.sponsor_id) && `${w.sponsor}: ${name(c.sponsor_id)}`, isMine(c) && "You teach here"].filter(Boolean).join(" · ")} right="›" />
+              <Row key={c.id} href={`#/class/${c.id}`} title={c.name} sub={[plural(counts.data?.[c.id] || 0), name(c.sponsor_id) && `${w.sponsor}: ${name(c.sponsor_id)}`, isMine(c) && "You teach here"].filter(Boolean).join(" · ")} right="›" />
             ))}
           </ul>
         ) : canWrite && y?.is_current ? <Starter yearName={y.name} /> : <Empty>{canWrite ? `No ${w.classes} yet for ${y?.name}. Add the first one.` : `No ${w.classes} yet. Your administrator sets them up.`}</Empty>}
@@ -94,7 +96,7 @@ export function ClassPage({ id, tab }) {
   if (!cls) return <Page title={w.Class} back="classes"><Status q={classes}><Empty>That {w.class} no longer exists.</Empty></Status></Page>;
   const props = { cls, students: students.data || [], subjects: subjects.data || [], members: members.data || [], reloadSubjects: subjects.reload, reloadStudents: students.reload };
   return (
-    <Page title={cls.name} back="classes" sub={`${years.find((y) => y.id === cls.year_id)?.name || ""} · ${props.students.length} students`}>
+    <Page title={cls.name} back="classes" sub={`${years.find((y) => y.id === cls.year_id)?.name || ""} · ${plural(props.students.length)}`}>
       <Tabs tabs={tabs} value={t} onChange={(x) => go(`class/${id}/${x}`)} />
       {students.stale || subjects.stale ? <p className="note warn">No connection: showing the last saved copy. Marks and attendance you enter are kept and sent later.</p> : null}
       {t === "grades" ? <Grades {...props} /> : null}
@@ -334,7 +336,7 @@ function Setup({ cls, students, subjects, members, reloadSubjects }) {
         { k: "sponsor_id", label: w.sponsor, type: "select", options: teachers, empty: "Nobody yet", hint: "The sponsor can enter marks for every subject here." },
       ]} onSubmit={async (v) => { await run(from("classes").update(v).eq("id", cls.id)); refresh(`${school.id}:classes`); }}
         onDelete={async () => {
-          if (students.length) throw new Error(`This ${w.class} still has ${students.length} students. Move them first (below).`);
+          if (students.length) throw new Error(`This ${w.class} still has ${plural(students.length)}. Move them first (below).`);
           await run(from("classes").delete().eq("id", cls.id)); refresh(`${school.id}:classes`, `${school.id}:stats`); go("classes");
         }} />
 
@@ -342,7 +344,7 @@ function Setup({ cls, students, subjects, members, reloadSubjects }) {
       <p className="note">At the end of the year, start the new school year in School settings, then move this {w.class}'s {students.length} students into their new {w.class}. Their old grades stay in the record for transcripts.</p>
       <div className="bar wrap">
         <select aria-label="Move to" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}><option value="">Choose where to…</option>{others.map(([cid, n]) => <option key={cid} value={cid}>{n}</option>)}</select>
-        <button className="btn" disabled={!moveTo || busy || !students.length} onClick={move}>Move {students.length} students</button>
+        <button className="btn" disabled={!moveTo || busy || !students.length} onClick={move}>Move {plural(students.length)}</button>
       </div>
       {edit ? (
         <Sheet title={edit.id ? `Edit ${w.subject}` : `New ${w.subject}`} onClose={() => setEdit(null)}>

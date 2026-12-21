@@ -1,14 +1,14 @@
 // Pages anyone can open without a staff login: apply to a school, and check that a document is real.
 import { useEffect, useState } from "react";
 import { rpc } from "../db.js";
-import { applyTheme } from "../themes.js";
+import { APP_LOOK, applyTheme } from "../themes.js";
 import { go, groupCode, longDate } from "../util.js";
 
 export function useSchoolCard(code) {
   const [card, setCard] = useState(code ? undefined : null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    if (!code) { setCard(null); applyTheme(0); return; }
+    if (!code) { setCard(null); applyTheme(APP_LOOK, undefined, { pure: true }); return; }
     let live = true;
     setCard(undefined); setErr("");
     rpc("school_public", { p_code: code }).then((c) => { if (!live) return; setCard(c); if (c) applyTheme(c.theme); }).catch((e) => live && (setErr(e.message), setCard(null)));
@@ -20,7 +20,7 @@ export function useSchoolCard(code) {
 export function SchoolHead({ card }) {
   return (
     <header className="pub-head">
-      {card.logo ? <img src={card.logo} alt="" /> : <span className="brand-mark">{card.name[0]}</span>}
+      {card.logo ? <img src={card.logo} alt="" /> : null}
       <div><b>{card.name}</b>{card.motto ? <span>{card.motto}</span> : null}</div>
     </header>
   );
@@ -115,7 +115,7 @@ export function Verify({ code }) {
     try { setRes((await rpc("verify_document", { p_code: c })) || "none"); } catch (e) { setErr(e.message); }
     setBusy(false);
   }
-  useEffect(() => { applyTheme(0); if (code) check(code); }, [code]);
+  useEffect(() => { applyTheme(APP_LOOK, undefined, { pure: true }); if (code) check(code); }, [code]);
   return (
     <main className="auth"><div className="auth-card">
       <h1>Is this document real?</h1>

@@ -39,7 +39,7 @@ function Profile() {
   return (
     <>
       <div className="who">
-        {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">{school.name[0]}</span>}
+        {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">No logo yet</span>}
         <div className="stack">
           <label className="btn">{school.logo ? "Change logo" : "Add logo"}<input type="file" accept="image/*" hidden onChange={logo} /></label>
           {school.logo ? <button className="btn ghost" onClick={() => save(school, { logo: null }, reloadSchool)}>Remove logo</button> : null}
@@ -79,17 +79,16 @@ function Look() {
     try { await save(school, { theme: id }, reloadSchool); } catch (e) { setErr(e.message); }
     setBusy(false);
   }
-  const preview = useMemo(() => themeVars(id), [id]);
+  const preview = useMemo(() => { const { "color-scheme": colorScheme, ...vars } = themeVars(id); return { ...vars, colorScheme }; }, [id]);
   return (
     <>
       <p className="note">{THEME_COUNT.toLocaleString()} looks. Everyone at the school sees the one you choose, and it colours report cards, letters and ID cards too.</p>
       <div className="preview" style={preview} data-shape={parts.shape.id}>
-        <div className="pv-top">{school.logo ? <img src={school.logo} alt="" /> : <span className="brand-mark">{school.name[0]}</span>}<b>{school.name}</b></div>
+        <header className="pub-head">{school.logo ? <img src={school.logo} alt="" /> : null}<div><b>{school.name}</b>{school.motto ? <span>{school.motto}</span> : null}</div></header>
         <div className="pv-body">
           <h3>Look no. {id + 1}</h3>
           <p>{parts.name}</p>
-          <div className="pv-row"><span className="btn pri">Save</span><span className="btn">Cancel</span><span className="pill">active</span></div>
-          <div className="pv-card"><b>Grade 10A</b><span>34 students · 96% present</span></div>
+          <div className="pv-row"><span className="btn pri">Save</span><span className="btn">Cancel</span></div>
         </div>
       </div>
       <h2 className="h">Colour</h2>

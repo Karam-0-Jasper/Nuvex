@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOC_TYPES, DocPage, docName } from "./docs.jsx";
 import { averages, gpa } from "./grades.js";
-import { DESIGNS, DESIGN_COUNT, designFor, uprightCard } from "./designs.js";
+import { DESIGNS, designFor, uprightCard } from "./designs.js";
 
 // What each template is, where tapping it goes, and who may use it.
 // "make" templates open the template maker; the others are printed from the screen where their data lives.
@@ -16,13 +16,13 @@ const EXTRA = [
 ];
 
 export const CATEGORIES = [
-  { id: "results", name: "Results", color: "#2f6fe4", ids: ["report_card", "transcript"] },
-  { id: "letters", name: "Letters", color: "#d9480f", ids: ["admission", "transfer", "testimonial", "notice"] },
-  { id: "certificates", name: "Certificates", color: "#7048e8", ids: ["completion", "enrollment"] },
-  { id: "cards", name: "Cards", color: "#0c8599", ids: ["id_card", "exam_card"] },
-  { id: "money", name: "Money", color: "#2b8a3e", ids: ["receipt", "fee_statement", "payslip"] },
-  { id: "class", name: "Class sheets", color: "#c2255c", ids: ["class_list", "timetable", "clearance"] },
-  { id: "exams", name: "Exams", color: "#5f3dc4", ids: ["exam_timetable", "seating_list", "exam_card"] },
+  { id: "results", name: "Results", color: "#f2d675", ids: ["report_card", "transcript"] },
+  { id: "letters", name: "Letters", color: "#f0b9b4", ids: ["admission", "transfer", "testimonial", "notice"] },
+  { id: "certificates", name: "Certificates", color: "#e2c391", ids: ["completion", "enrollment"] },
+  { id: "cards", name: "Cards", color: "#a9cfe0", ids: ["id_card", "exam_card"] },
+  { id: "money", name: "Money", color: "#b4d6a4", ids: ["receipt", "fee_statement", "payslip"] },
+  { id: "class", name: "Class sheets", color: "#f3c48a", ids: ["class_list", "timetable", "clearance"] },
+  { id: "exams", name: "Exams", color: "#cfc6de", ids: ["exam_timetable", "seating_list", "exam_card"] },
 ];
 
 // Templates shown first for each role, in order.
@@ -48,6 +48,9 @@ export function picksFor(list, role) {
   const order = PICKS[role] || PICKS.teacher;
   return order.map((id) => list.find((t) => t.id === id)).filter(Boolean);
 }
+
+// Papers shown on the sign-in page, before there is a real school to draw them for.
+export const SAMPLE_SCHOOL = { name: "Your School", motto: "Your motto here", address: "Your town", phone: "0770 000 000", kind: "high", theme: 2, currency: "USD", code: "your-school" };
 
 // ── Sample details: made up, never a real student. ──
 const NAMES = ["Musu Kollie", "Emmanuel Doe", "Fatu Sirleaf", "Prince Johnson", "Comfort Weah", "Joseph Sumo", "Hawa Kamara", "Samuel Toe", "Grace Flomo", "Moses Kpoto", "Esther Barclay", "Daniel Nyuma"];
@@ -114,7 +117,7 @@ export function Thumb({ school, type, yearName, design }) {
   const shown = box > 0;
   const page = useMemo(() => (shown ? sample(type, school, yearName) : null), [shown, type, school, yearName]);
   return (
-    <span ref={ref} className={"thumb" + (isCard(type) ? " is-card" : "")} style={{ aspectRatio: `${w} / ${h}` }} aria-hidden="true">
+    <span ref={ref} className={"thumb" + (isCard(type) ? " is-card" : w > h ? " is-wide" : "")} style={{ aspectRatio: `${w} / ${h}` }} aria-hidden="true">
       {page ? <span className="thumb-in" style={{ width: w, height: h, transform: `scale(${box / w})` }}><DocPage school={school} page={{ type, ...page, design: d }} /></span> : null}
     </span>
   );
@@ -126,13 +129,12 @@ function Pic({ school, type, yearName, design }) {
   return isCard(type) ? <span className="tframe">{pic}</span> : pic;
 }
 
-/** A tappable template: the picture, then its name and how many designs it has. */
-export function Card({ school, t, yearName, design, sub = `${DESIGN_COUNT} designs` }) {
+/** A tappable template: the picture, then its name. */
+export function Card({ school, t, yearName, design }) {
   return (
     <a className="tcard" href={t.href}>
       <Pic school={school} type={t.id} yearName={yearName} design={design} />
       <b>{t.name}</b>
-      {sub ? <small>{sub}</small> : null}
     </a>
   );
 }
@@ -141,7 +143,7 @@ export function Card({ school, t, yearName, design, sub = `${DESIGN_COUNT} desig
 export function DesignShelf({ school, t, yearName }) {
   return (
     <ul className="shelf is-small" role="list" aria-label={`${t.name} designs`}>
-      {DESIGNS.map((d) => <li key={d.id}><Card school={school} t={{ ...t, name: d.name, href: `#/documents/${t.id}/${d.id}` }} yearName={yearName} design={d.id} sub="" /></li>)}
+      {DESIGNS.map((d) => <li key={d.id}><Card school={school} t={{ ...t, name: d.name, href: `#/documents/${t.id}/${d.id}` }} yearName={yearName} design={d.id} /></li>)}
     </ul>
   );
 }
@@ -189,14 +191,14 @@ export function categoriesFor(list) {
   return CATEGORIES.map((c) => ({ ...c, items: c.ids.filter((id) => list.some((t) => t.id === id)) })).filter((c) => c.items.length);
 }
 
-const PEEK = [1, 8, 10, 12, 13, 9, 11]; // a different design on each category tile, to show the variety
-/** Coloured category tiles, each with a peek of one of its templates. */
+const PEEK = [14, 13, 8, 12, 7, 3, 11]; // a different design on each category, to show the variety
+/** Categories as coloured folders, each with the top of one of its papers sticking out. */
 export function CategoryRow({ school, list, yearName }) {
   return (
     <ul className="cats" role="list" aria-label="Template categories">
       {categoriesFor(list).map((c, i) => (
         <li key={c.id}><a className="cat" href={"#/documents/c/" + c.id} style={{ "--cat": c.color }}>
-          <span className="cat-art"><span className="cat-peek"><Thumb school={school} type={c.items[0]} yearName={yearName} design={PEEK[i % PEEK.length]} /></span></span>
+          <span className="cat-peek"><Thumb school={school} type={c.items[0]} yearName={yearName} design={PEEK[i % PEEK.length]} /></span>
           <b>{c.name}</b>
         </a></li>
       ))}
