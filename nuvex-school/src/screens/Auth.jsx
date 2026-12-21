@@ -2,6 +2,8 @@ import { useState } from "react";
 import { supabase } from "../supabase.js";
 import { friendly } from "../db.js";
 import { APP_NAME } from "../config.js";
+import { SAMPLE_SCHOOL, Thumb } from "../gallery.jsx";
+import { Icon } from "../ui.jsx";
 
 export default function Auth() {
   const [mode, setMode] = useState("in"); // in | up | forgot
@@ -34,10 +36,13 @@ export default function Auth() {
 
   return (
     <main className="auth">
+      <div className="auth-desk" aria-hidden="true">
+        <div className="auth-papers">
+          {[["report_card", 14], ["admission", 13], ["id_card", 8]].map(([type, design]) => <span key={type}><Thumb school={SAMPLE_SCHOOL} type={type} design={design} /></span>)}
+        </div>
+      </div>
       <div className="auth-card">
-        <div className="auth-logo" aria-hidden="true">N</div>
-        <h1>{APP_NAME}</h1>
-        <p className="sub">Run your whole school without paper.</p>
+        <div><h1>{APP_NAME}</h1><p className="sub">Marks, fees, report cards and records for your school.</p></div>
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={mode !== "up"} className={"tab" + (mode !== "up" ? " is-on" : "")} onClick={() => { setMode("in"); setErr(""); setMsg(""); }}>Staff sign in</button>
           <button role="tab" aria-selected={mode === "up"} className={"tab" + (mode === "up" ? " is-on" : "")} onClick={() => { setMode("up"); setErr(""); setMsg(""); }}>Create a login</button>
@@ -56,12 +61,12 @@ export default function Auth() {
           {mode === "in" ? <button type="button" className="link" onClick={() => setMode("forgot")}>Forgot your password?</button> : null}
           {mode === "forgot" ? <button type="button" className="link" onClick={() => setMode("in")}>Back to sign in</button> : null}
         </form>
+        <nav aria-label="Without a staff login">
+          <ul className="auth-links" role="list">
+            {[["portal", "Student or parent? Open the portal"], ["apply", "Apply to a school"], ["verify", "Check that a document is real"]].map(([to, text]) => <li key={to}><a href={"#/" + to}>{text}<Icon name="next" size={18} /></a></li>)}
+          </ul>
+        </nav>
       </div>
-      <nav className="auth-links" aria-label="Without a staff login">
-        <a href="#/portal">Student or parent? Open the portal</a>
-        <a href="#/apply">Apply to a school</a>
-        <a href="#/verify">Check that a document is real</a>
-      </nav>
     </main>
   );
 }

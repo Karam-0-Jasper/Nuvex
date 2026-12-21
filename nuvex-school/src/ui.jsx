@@ -122,7 +122,7 @@ export function Page({ title, back, actions, children, sub }) {
   return (
     <section className="page">
       <header className="page-head">
-        {back ? <a className="back" href={"#/" + back} aria-label="Back">‹</a> : null}
+        {back ? <a className="back" href={"#/" + back} aria-label="Back"><Icon name="back" /></a> : null}
         <div className="page-t">
           <h1>{title}</h1>
           {sub ? <p className="sub">{sub}</p> : null}
@@ -148,13 +148,19 @@ export function Status({ q, empty, children }) {
 export const Empty = ({ children }) => <p className="empty">{children}</p>;
 export const Pill = ({ tone, children }) => <span className={"pill" + (tone ? " " + tone : "")}>{children}</span>;
 
-/** A row in a list: big tap target with a title, a small line under it and something on the right. */
+// Line icons, all drawn on the same 24 grid (see .ic in styles.css).
+const ICONS = {
+  back: "M15 4 7 12l8 8", next: "m9 5 7 7-7 7", search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm4.8 11.3L20.5 20.5", person: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.5 21v-1c0-3 2.5-5 5-5h5c2.5 0 5 2 5 5v1",
+};
+export const Icon = ({ name, size = 22 }) => <svg className="ic" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path d={ICONS[name]} /></svg>;
+
+/** A row in a list: big tap target with a title, a small line under it and something on the right ("›" = an arrow). */
 export function Row({ title, sub, right, onClick, href, lead }) {
   const inner = (
     <>
       {lead}
       <span className="row-m"><span className="row-t">{title}</span>{sub ? <span className="row-s">{sub}</span> : null}</span>
-      {right != null ? <span className="row-r">{right}</span> : null}
+      {right != null ? <span className="row-r">{right === "›" ? <Icon name="next" size={18} /> : right}</span> : null}
     </>
   );
   if (href) return <li><a className="row" href={href}>{inner}</a></li>;
@@ -221,11 +227,6 @@ export function PrintArea({ children }) {
 export function Toast({ text, onDone }) {
   useEffect(() => { if (!text) return; const t = setTimeout(onDone, 3200); return () => clearTimeout(t); }, [text, onDone]);
   return text ? createPortal(<div className="toast" role="status">{text}</div>, document.body) : null;
-}
-
-export function Avatar({ name, src, size = 40 }) {
-  const style = { width: size, height: size, fontSize: size * 0.38 };
-  return src ? <img className="avatar" style={style} src={src} alt="" /> : <span className="avatar" style={style} aria-hidden="true">{name.trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase()}</span>;
 }
 
 export function useLabelId() { return useId(); }

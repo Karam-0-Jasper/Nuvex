@@ -1,0 +1,12 @@
+/* Self-hosted letters, 8 to 25 KB each. A phone only downloads one when something on screen uses it, then keeps it. */
+@font-face { font-family: "NS Sans"; src: url("./fonts/familjen.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "NS Caslon"; src: url("./fonts/caslon-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "NS Caslon"; src: url("./fonts/caslon-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "NS Blackletter"; src: url("./fonts/blackletter.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "NS Script"; src: url("./fonts/script.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "NS Typewriter"; src: url("./fonts/courier-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "NS Typewriter"; src: url("./fonts/courier-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "NS Poster"; src: url("./fonts/anton.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "NS Condensed"; src: url("./fonts/barlow-600.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "NS Slab"; src: url("./fonts/zilla-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "NS Slab"; src: url("./fonts/zilla-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }

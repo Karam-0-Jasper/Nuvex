@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { configured, supabase } from "./supabase.js";
 import { APP_NAME, ROLES } from "./config.js";
 import { forgetAll, from, run, useLoad, useOutbox } from "./db.js";
-import { applyTheme, withMode } from "./themes.js";
+import { APP_LOOK, applyTheme, withMode } from "./themes.js";
 import { go, route, words } from "./util.js";
-import { SchoolCtx, useSchool } from "./ui.jsx";
+import { Row, SchoolCtx, useSchool } from "./ui.jsx";
 import Auth, { NewPassword } from "./screens/Auth.jsx";
 import Onboard from "./screens/Onboard.jsx";
 import Home from "./screens/Home.jsx";
@@ -72,7 +72,7 @@ export default function App() {
   }, []);
 
   const isPublic = ["apply", "portal", "verify"].includes(r[0]);
-  useEffect(() => { if (!session && !isPublic) applyTheme(0); }, [session, isPublic]);
+  useEffect(() => { if (!session && !isPublic) applyTheme(APP_LOOK, undefined, { pure: true }); }, [session, isPublic]);
 
   if (!configured) {
     return (
@@ -150,12 +150,12 @@ function Signed({ session, r }) {
 }
 
 const NAV = [
-  ["", "Home", "M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"],
-  ["students", "Students", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0z"],
-  ["classes", "Classes", "M4 5h16v3H4zm0 5h16v3H4zm0 5h16v3H4z"],
-  ["fees", "Fees", "M3 6h18v12H3zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
-  ["documents", "Templates", "M6 2h9l5 5v15H6zM8 4v16h10V8h-4V4zm2 7h6v1.6h-6zm0 3.6h6v1.6h-6z"],
-  ["more", "More", "M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
+  ["", "Home", "M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"],
+  ["students", "Students", "M9 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM2.5 20v-1.5a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4V20M16 5a3.3 3.3 0 0 1 0 6.3M18.5 15a4 4 0 0 1 3 3.8V20"],
+  ["classes", "Classes", "M4 4h16v16H4zM4 9h16M9.5 9v11M4 14.5h16"],
+  ["fees", "Fees", "M2.5 6h19v12h-19zM12 9.3a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4zM6 9.5v5M18 9.5v5"],
+  ["documents", "Templates", "M5.5 3H14l4.5 4.5V21h-13zM14 3v4.5h4.5M9 12.5h6M9 16.5h6"],
+  ["more", "More", "M4 6.5h16M4 12h16M4 17.5h16"],
 ];
 
 function Shell({ r }) {
@@ -189,14 +189,12 @@ function Shell({ r }) {
     <div className="shell">
       <header className="top">
         <a className="brand" href="#/">
-          {school.logo ? <img src={school.logo} alt="" /> : <span className="brand-mark" aria-hidden="true">{school.name[0]}</span>}
+          {school.logo ? <img src={school.logo} alt="" /> : null}
           <span className="brand-n">{school.name}</span>
         </a>
         <button type="button" className="mode-btn" onClick={toggleMode} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            {dark
-              ? <path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5 1 3h-2zm0 20-1-3h2zM2 12l3-1v2zm20 0-3 1v-2zM4.9 4.9l2.8 1.4-1.4 1.4zm14.2 14.2-2.8-1.4 1.4-1.4zM4.9 19.1l1.4-2.8 1.4 1.4zM19.1 4.9l-1.4 2.8-1.4-1.4z" />
-              : <path fill="currentColor" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />}
+            <path d={dark ? "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" : "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"} />
           </svg>
         </button>
       </header>
@@ -209,7 +207,7 @@ function Shell({ r }) {
       <nav className="nav" aria-label="Main">
         {nav.map(([path, label, d]) => (
           <a key={path} href={"#/" + path} className={"nav-i" + (section === path ? " is-on" : "")} aria-current={section === path ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={d} fill="currentColor" fillRule="evenodd" /></svg>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={d} /></svg>
             <span>{label}</span>
           </a>
         ))}
@@ -220,31 +218,36 @@ function Shell({ r }) {
 
 function More() {
   const { can, role, myName, school, schools, pick, addSchool, me } = useSchool();
-  const items = [
-    can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
-    can("admin", "registrar", "teacher") && ["exams", "Exams", "Exam timetables, exam cards, seating lists, WAEC list"],
-    can("admin", "registrar", "bursar") && ["staff", "Staff & payroll", "Staff records, payslips and leave"],
-    ["leave", "My leave", "Ask for days off and see the answer"],
-    ["library", "Library", "Books and who has them"],
-    ["notices", "Notices", "Announcements for staff, students and parents"],
-    can("admin", "registrar", "teacher") && ["discipline", "Discipline", "Conduct reports"],
-    can("admin") && ["team", "Logins & roles", "Who can sign in and what they can do"],
-    can("admin") && ["settings", "School settings", "Name, logo, look, school year, portal"],
-    !can("admin") && ["settings/look", "About this school", "School details"],
-  ].filter(Boolean);
+  const groups = [
+    ["Running the school", [
+      can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
+      can("admin", "registrar", "teacher") && ["exams", "Exams", "Timetables, exam cards, seating, WAEC list"],
+      can("admin", "registrar", "teacher") && ["discipline", "Discipline", "Conduct reports"],
+      ["library", "Library", "Books and who has them"],
+      ["notices", "Notices", "Announcements for staff, students and parents"],
+    ]],
+    ["Staff", [
+      can("admin", "registrar", "bursar") && ["staff", "Staff & payroll", "Staff records, payslips and leave"],
+      ["leave", "My leave", "Ask for days off and see the answer"],
+      can("admin") && ["team", "Logins & roles", "Who can sign in and what they can do"],
+    ]],
+    ["Settings", [
+      can("admin") ? ["settings", "School settings", "Name, logo, look, school year, portal"] : ["settings/look", "About this school", "School details"],
+    ]],
+  ];
   return (
     <section className="page">
-      <header className="page-head"><div className="page-t"><h1>More</h1><p className="sub">{myName} · {ROLES[role]}</p></div></header>
-      <ul className="tiles">
-        {items.map(([path, name, sub]) => <li key={path}><a className="tile" href={"#/" + path}><b>{name}</b><span>{sub}</span></a></li>)}
-      </ul>
+      <header className="page-head"><div className="page-t"><h1>More</h1><p className="sub">Signed in as {myName}, {ROLES[role].toLowerCase()}</p></div></header>
+      {groups.map(([title, items]) => (
+        <Fragment key={title}>
+          <h2 className="h">{title}</h2>
+          <ul className="list">{items.filter(Boolean).map(([path, name, sub]) => <Row key={path} href={"#/" + path} title={name} sub={sub} right="›" />)}</ul>
+        </Fragment>
+      ))}
       <h2 className="h">Your schools</h2>
       <ul className="list">
         {schools.map((m) => (
-          <li key={m.school_id}><button className="row" onClick={() => pick(m.school_id)}>
-            <span className="row-m"><span className="row-t">{m.school.name}</span><span className="row-s">{ROLES[m.role]} · code {m.school.code}</span></span>
-            <span className="row-r">{m.school_id === school.id ? "Open now" : "Switch"}</span>
-          </button></li>
+          <Row key={m.school_id} title={m.school.name} sub={`${ROLES[m.role]} · code ${m.school.code}`} right={m.school_id === school.id ? "Open now" : "Switch"} onClick={() => pick(m.school_id)} />
         ))}
       </ul>
       <div className="stack">
