@@ -8,6 +8,7 @@ import {
 } from "./sync.js";
 import Auth from "./Auth.jsx";
 import Account from "./Account.jsx";
+import Records from "./Records.jsx";
 
 const IS_ARTIFACT = import.meta.env.VITE_ARTIFACT === "1";
 const k = (pid, day) => `${pid}|${day}`;
@@ -133,29 +134,50 @@ function App({ session, onSignOut }) {
   const prev = useRef(sheets);
   const fromServer = useRef(false);
   const version = useRef(0);
-  const busy = useRef(false);
+  const busy = useRef(null); // the upload running now (a promise), or null
   const timer = useRef(null);
   const lastPull = useRef(0);
+  const [section, setSection] = useState(() => { try { return localStorage.getItem("na.section") || "registers"; } catch { return "registers"; } });
+  useEffect(() => { try { localStorage.setItem("na.section", section); } catch { /* ignore */ } }, [section]);
 
-  const flush = useCallback(async () => {
-    if (!cloud || busy.current) return false;
-    busy.current = true;
+  /** Uploads everything waiting. Resolves true once nothing is left. Calls made while an upload runs share it. */
+  const flush = useCallback(() => {
+    if (!cloud) return Promise.resolve(false);
+    if (busy.current) return busy.current;
     clearTimeout(timer.current);
-    try {
-      for (;;) {
-        const queue = loadQueue(session.id);
-        if (!queue.length) { setSync("saved"); return true; }
-        setSync("saving");
-        const batch = queue.slice(0, 500);
-        await rpc("apply_ops", { p_token: session.token, p_ops: batch });
-        shiftQueue(session.id, batch.length);
+    const run = async () => {
+      try {
+        for (;;) {
+          const queue = loadQueue(session.id);
+          if (!queue.length) { setSync("saved"); return true; }
+          setSync("saving");
+          const batch = queue.slice(0, 500);
+          // Grades and attendance go to different database functions. Both are safe to send twice.
+          const scores = batch.filter((op) => op.t === "score").map(({ t, ...op }) => op); // eslint-disable-line no-unused-vars
+          const sheetOps = batch.filter((op) => op.t !== "score");
+          if (sheetOps.length) await rpc("apply_ops", { p_token: session.token, p_ops: sheetOps });
+          if (scores.length) await rpc("save_scores", { p_token: session.token, p_ops: scores });
+          shiftQueue(session.id, batch.length);
+        }
+      } catch (e) {
+        if (e.code === "signed_out") { onSignOut(true); return false; }
+        setSync(e.network ? "offline" : "error");
+        timer.current = setTimeout(() => flush(), 20000);
+        return false;
       }
-    } catch (e) {
-      if (e.code === "signed_out") { onSignOut(true); return false; }
-      setSync(e.network ? "offline" : "error");
-      timer.current = setTimeout(() => flush(), 20000);
-      return false;
-    } finally { busy.current = false; }
+    };
+    // .finally runs after this assignment, even when run() finishes straight away (nothing to upload).
+    busy.current = run().finally(() => { busy.current = null; });
+    return busy.current;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Saves changes on the phone and uploads them shortly after. */
+  const enqueue = useCallback((ops) => {
+    version.current++;
+    pushQueue(session.id, ops);
+    setSync("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => flush(), 600);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Uploads what is waiting, then downloads the latest (other phones, or the admin, may have changed things). */
@@ -181,12 +203,7 @@ function App({ session, onSignOut }) {
     if (fromServer.current) { fromServer.current = false; prev.current = sheets; return; }
     const ops = diff(prev.current, sheets, info?.me.id);
     prev.current = sheets;
-    if (!ops.length) return;
-    version.current++;
-    pushQueue(session.id, ops);
-    setSync("saving");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => flush(), 600);
+    if (ops.length) enqueue(ops);
   }, [sheets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -230,6 +247,10 @@ function App({ session, onSignOut }) {
     commit((all) => [...all, s]); setOpenId(s.id);
   };
   const sheet = sheets.find((s) => s.id === openId);
+  const records = cloud && info ? (
+    <Records session={session} info={info} queue={enqueue} flush={flush} onSignedOut={() => onSignOut(true)}
+      onMakeRegister={(name, people) => create(name, people)} />
+  ) : null;
   const account = cloud && info ? (
     <Account session={session} info={info} onLogout={logout}
       onTeam={(team, moved) => { setInfo((x) => ({ ...x, team })); if (moved) pull(); }} />
@@ -242,6 +263,7 @@ function App({ session, onSignOut }) {
       mode={mode} toggle={toggle} onHome={() => setOpenId(null)} onOpen={open} onCreate={() => create(`Class ${sheets.length + 1}`)} />
   ) : (
     <Home sheets={sheets} mode={mode} toggle={toggle} onOpen={open} onCreate={create} info={cloud ? info : null} account={account}
+      records={records} section={records ? section : "registers"} onSection={setSection}
       syncText={cloud && sync !== "saved" ? SYNC_TEXT[sync] : ""}
       onGive={(id, t) => commit((all) => all.map((s) => (s.id === id ? { ...s, owner: t.id, ownerName: t.name } : s)))}
       onImport={cloud && info ? (old) => commit((all) => [...all, ...adopt(old, info.me)]) : null}
@@ -269,7 +291,7 @@ function Thumb({ sheet }) {
   );
 }
 
-function Home({ sheets, mode, toggle, onOpen, onCreate, onDelete, undo, canUndo, info, account, syncText, onGive, onImport }) {
+function Home({ sheets, mode, toggle, onOpen, onCreate, onDelete, undo, canUndo, info, account, syncText, onGive, onImport, records, section, onSection }) {
   const [q, setQ] = useState("");
   const [menu, setMenu] = useState(null);
   const [removed, setRemoved] = useState(null);
@@ -297,16 +319,25 @@ function Home({ sheets, mode, toggle, onOpen, onCreate, onDelete, undo, canUndo,
     <div className="home" onClick={() => setMenu(null)}>
       <header className="appbar">
         <Logo size={34} />
-        <span className="appname">Attendance{info && <span className="school hide-sm">{info.school.name}</span>}</span>
-        <label className="search"><Icon n="search" size={20} />
-          <input id="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search registers" aria-label="Search registers" />
-        </label>
+        <span className="appname">{records ? "School" : "Attendance"}{info && <span className="school hide-sm">{info.school.name}</span>}</span>
+        {section === "registers" ? (
+          <label className="search"><Icon n="search" size={20} />
+            <input id="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search registers" aria-label="Search registers" />
+          </label>
+        ) : <span className="appbar-gap">{info?.school.name}</span>}
         <button className="round" onClick={toggle} aria-label={mode === "dark" ? "Light theme" : "Dark theme"} title={mode === "dark" ? "Light theme" : "Dark theme"}>
           <Icon n={mode === "dark" ? "sun" : "moon"} size={20} />
         </button>
         {account}
       </header>
+      {records && (
+        <nav className="sections" aria-label="Sections">
+          <button className={section === "registers" ? "is-on" : ""} aria-current={section === "registers" ? "page" : undefined} onClick={() => onSection("registers")}>Attendance</button>
+          <button className={section === "records" ? "is-on" : ""} aria-current={section === "records" ? "page" : undefined} onClick={() => onSection("records")}>Classes & grades</button>
+        </nav>
+      )}
       {syncText && <div className="sync-bar" role="status">{syncText}</div>}
+      {section === "records" ? records : <>
       {old.length > 0 && (
         <div className="banner" role="status">
           <span>{old.length === 1 ? "1 register is" : `${old.length} registers are`} saved on this phone from before you logged in.</span>
@@ -358,8 +389,9 @@ function Home({ sheets, mode, toggle, onOpen, onCreate, onDelete, undo, canUndo,
           </div>
         ))}
       </section>
+      </>}
 
-      {removed && canUndo && (
+      {removed && canUndo && section === "registers" && (
         <div className="snack" role="status"><span>{removed} removed</span><button onClick={() => { undo(); setRemoved(null); }}>Undo</button></div>
       )}
     </div>

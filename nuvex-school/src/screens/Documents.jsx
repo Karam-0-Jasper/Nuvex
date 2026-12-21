@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Empty, Field, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, feeSummary, useClasses } from "../data.js";
 import { recordByClass } from "./Students.jsx";
 import { StudentPicker } from "../pickers.jsx";
 import { DOC_TYPES, docName, DocPage, PrintJob } from "../docs.jsx";
-import { groupCode, longDate } from "../util.js";
+import { categoriesFor, DesignPicker, Grid, templatesFor, Thumb } from "../gallery.jsx";
+import { DESIGNS, designFor } from "../designs.js";
+import { go, groupCode, longDate } from "../util.js";
 
 const chunks = (xs, n = 60) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const inAll = async (table, col, ids, select = "*") => (await Promise.all(chunks(ids).map((part) => run(from(table).select(select).in(col, part).limit(20000))))).flat();
@@ -55,25 +57,91 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
   return students.map((st) => ({ type, st, cls: clsOf(st), d: per(st), extra }));
 }
 
-export default function Documents() {
-  const { school, can, years, year, w, role } = useSchool();
-  const [tab, setTab] = useState("make");
+/** #/documents = all templates, #/documents/c/<category>, #/documents/issued,
+ *  #/documents/<template>[/<design>] = pick one of its 15 designs and make it. */
+export default function Documents({ args = [] }) {
+  const { school, role } = useSchool();
+  const list = useMemo(() => templatesFor(school, role), [school, role]);
+  const [a, b, studentId] = args; // <type>/<design number>, <type>/for/<student id>, c/<category> or issued
+  if (a && a !== "c" && a !== "issued") {
+    const t = list.find((x) => x.id === a);
+    return (
+      <Page title={t ? t.name : "Template"} sub={t ? t.help + (t.official ? " Each printed copy gets a check code anyone can confirm." : "") : ""} back={b === "for" ? `student/${studentId}` : "documents"}>
+        {t ? <TemplatePage key={args.join("/")} t={t} start={b == null || b === "for" ? null : Number(b)} studentId={b === "for" ? studentId : null} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
+      </Page>
+    );
+  }
+  const tab = a === "issued" ? "issued" : "make";
   return (
-    <Page title="Documents" back="more" sub="Papers that fill themselves in">
-      <Tabs tabs={[["make", "Make one"], ["issued", "Issued"]]} value={tab} onChange={setTab} />
-      {tab === "make" ? <Maker /> : <Issued />}
+    <Page title="Templates" sub="Tap one, choose who it's for: it fills itself in, ready to print or save as PDF">
+      <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={(t) => go(t === "issued" ? "documents/issued" : "documents")} />
+      {tab === "make" ? <AllTemplates list={list} cat={a === "c" ? b : ""} /> : <Issued />}
     </Page>
   );
 }
 
-function Maker() {
+function AllTemplates({ list, cat }) {
+  const { school, year, can } = useSchool();
+  const cats = categoriesFor(list);
+  const c = cats.find((x) => x.id === cat);
+  const shown = c ? list.filter((t) => c.ids.includes(t.id)) : list;
+  return (
+    <>
+      <div className="chips gal-chips" role="group" aria-label="Category">
+        <a className={"chip" + (c ? "" : " is-on")} href="#/documents" aria-current={c ? undefined : "true"}>All</a>
+        {cats.map((x) => <a key={x.id} className={"chip" + (c?.id === x.id ? " is-on" : "")} href={"#/documents/c/" + x.id} aria-current={c?.id === x.id ? "true" : undefined}>{x.name}</a>)}
+      </div>
+      <Grid school={school} list={shown} yearName={year?.name} />
+      {can("admin") ? <p className="note">Want every paper in different colours or letters? <a href="#/settings/look">Change the school look</a> (1,000 to choose from).</p> : null}
+    </>
+  );
+}
+
+/** One template: a big picture of the chosen design, all 15 designs to swipe through, then the form to fill it in. */
+function TemplatePage({ t, start, studentId }) {
+  const { school, year, can, reloadSchool } = useSchool();
+  const saved = designFor(school, t.id);
+  const [design, setDesign] = useState(designFor(school, t.id, start));
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const name = DESIGNS[design].name;
+  const noun = t.name.startsWith("ID") ? t.name : t.name.toLowerCase();
+  async function makeDefault() {
+    setSaving(true); setMsg("");
+    try {
+      await run(from("schools").update({ doc_designs: { ...(school.doc_designs || {}), [t.id]: design } }).eq("id", school.id));
+      await reloadSchool();
+      setMsg(`Done: every ${noun} now prints in the ${name} design.`);
+    } catch (e) { setMsg(e.message); }
+    setSaving(false);
+  }
+  return (
+    <>
+      <figure className="maker-sample">
+        <Thumb school={school} type={t.id} yearName={year?.name} design={design} />
+        <figcaption><b>{name}</b>, filled in with made-up details</figcaption>
+      </figure>
+      <h2 className="sec-h">{DESIGNS.length} designs <span>Swipe sideways, tap to choose</span></h2>
+      <DesignPicker school={school} type={t.id} yearName={year?.name} value={design} saved={saved} onChange={(d) => { setDesign(d); setMsg(""); }} />
+      {can("admin") && design !== saved ? (
+        <button type="button" className="btn" disabled={saving} onClick={makeDefault}>{saving ? "Saving…" : `Use ${name} for every ${noun}`}</button>
+      ) : null}
+      {msg ? <p className="note" role="status">{msg}</p> : null}
+      {t.go ? (
+        <div className="stack gap-top">
+          <p className="note">{`${t.name}s are printed from their own screen, in the school's design (${DESIGNS[saved].name}).`}{design !== saved ? (can("admin") ? ` Tap the button above to switch to ${name}.` : " Only an admin can change it.") : ""}</p>
+          <a className="btn pri" href={"#/" + t.go}>Go to {t.go.startsWith("fees") ? "Fees › Payments" : t.go.startsWith("staff") ? "Staff › Payroll" : "Exams"}</a>
+        </div>
+      ) : <Maker type={t.id} design={design} studentId={studentId} />}
+    </>
+  );
+}
+
+function Maker({ type, design, studentId }) {
   const ctx = useSchool();
-  const { school, can, years, year, w, role } = ctx;
+  const { school, years, year, w } = ctx;
   const classes = useClasses();
   const opts = useMemo(() => classOptions(classes.data, years, year), [classes.data, years, year]);
-  const canIssue = can("admin", "registrar", "bursar", "teacher");
-  const types = DOC_TYPES.filter((t) => (!t.roles || t.roles.includes(role)) && (!t.official || canIssue));
-  const [type, setType] = useState(null);
   const [clsId, setClsId] = useState("");
   const [who, setWho] = useState("all"); // "all" | student id
   const [found, setFound] = useState(null); // student chosen by search
@@ -84,6 +152,13 @@ function Maker() {
   const [err, setErr] = useState("");
   const [searching, setSearching] = useState(false);
   const T = DOC_TYPES.find((t) => t.id === type);
+  // Opened from a student's page: that student is already chosen.
+  const from_ = useLoad(studentId && T?.who === "student" ? `${school.id}:students:one:${studentId}` : null, async () => {
+    const rows = await run(from("students").select("*").eq("id", studentId).eq("school_id", school.id));
+    if (!rows.length) throw new Error("That student no longer exists.");
+    return rows[0];
+  });
+  useEffect(() => { if (from_.data) setFound(from_.data); }, [from_.data]);
   const cls = classes.data?.find((c) => c.id === clsId);
   const inClass = useLoad(clsId ? `${school.id}:students:class:${clsId}` : null, () => run(from("students").select("*").eq("school_id", school.id).eq("class_id", clsId).eq("status", "active").order("name").limit(2000)));
 
@@ -109,23 +184,15 @@ function Maker() {
         out = pages.map((p) => ({ ...p, issued: rows.find((r) => r.student_id === p.st.id) }));
         setPages(out);
       }
-      setJob({ id: Date.now(), pages: out });
+      setJob({ id: Date.now(), pages: out.map((p) => ({ ...p, design })) });
     } catch (e2) { setErr(e2.message); }
     setBusy(false);
   }
 
-  if (!type) {
-    return (
-      <ul className="tiles">
-        {types.map((t) => <li key={t.id}><button className="tile" onClick={() => { setType(t.id); setExtra({}); }}><b>{docName(t.id, school.kind)}{t.official ? <Pill>checkable</Pill> : null}</b><span>{t.help}</span></button></li>)}
-        <li><a className="tile" href="#/fees/payments"><b>Receipt</b><span>Open a payment under Fees to print its receipt.</span></a></li>
-        {can("admin", "bursar") ? <li><a className="tile" href="#/staff/payroll"><b>Payslip</b><span>Open Staff → Payroll to print payslips.</span></a></li> : null}
-      </ul>
-    );
-  }
+  if (!T) return null;
   return (
     <>
-      <div className="bar"><button className="link" onClick={() => reset(() => { setType(null); setFound(null); })}>‹ All documents</button><b>{docName(type, school.kind)}</b></div>
+      <h2 className="sec-h">Who is it for?</h2>
       <form className="form" onSubmit={preview}>
         {found ? (
           <div className="chosen"><span>For <b>{found.name}</b> ({found.student_no})</span><button type="button" className="link" onClick={() => reset(() => setFound(null))}>Change</button></div>
@@ -160,7 +227,7 @@ function Maker() {
             <button className="btn pri" disabled={busy} onClick={print}>{busy ? "Please wait…" : pages.length > 1 ? `Print all ${pages.length} (or save as PDF)` : "Print or save as PDF"}</button>
           </div>
           {T.official ? <p className="note">{pages[0].issued ? "Recorded. Each paper carries its own number and check code." : "Printing records each paper under Issued and stamps it with a check code, so anyone can confirm it is real."}</p> : null}
-          <div className={"doc-preview" + (type === "id_card" ? " is-card" : "")}><DocPage school={school} page={pages[0]} /></div>
+          <div className={"doc-preview" + (type === "id_card" ? " is-card" : "")}><DocPage school={school} page={{ ...pages[0], design }} /></div>
           {pages.length > 1 ? <p className="note">Showing the first of {pages.length}.</p> : null}
         </>
       ) : null}

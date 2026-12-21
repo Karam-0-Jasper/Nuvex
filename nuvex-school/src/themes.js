@@ -1,5 +1,6 @@
 // 1,000 looks from one small recipe: 25 colour palettes × 4 type styles × 5 shapes × light or dark.
-// A theme is just a number from 0 to 999, saved on the school. Nothing is downloaded: fonts are the phone's own.
+// A theme is just a number from 0 to 999, saved on the school. Letters are the phone's own or one
+// of the small files in fonts.css.
 
 export const PALETTES = [
   ["Atlantic", 212, 62], ["Monrovia Red", 356, 68], ["Palm", 146, 55], ["Sunrise", 24, 80], ["Royal", 262, 52],
@@ -10,20 +11,23 @@ export const PALETTES = [
 ].map(([name, h, s]) => ({ name, h, s }));
 
 export const FONTS = [
-  { name: "Modern", body: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", head: "inherit", weight: 700, track: "-0.01em", upper: "none" },
-  { name: "Classic", body: "Georgia, 'Noto Serif', 'Times New Roman', serif", head: "inherit", weight: 700, track: "0", upper: "none" },
+  { name: "Modern", body: "'NS Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", head: "inherit", weight: 700, track: "-0.02em", upper: "none" },
+  { name: "Classic", body: "Georgia, 'Noto Serif', 'Times New Roman', serif", head: "'NS Caslon', Georgia, serif", weight: 700, track: "-0.01em", upper: "none" },
   { name: "Rounded", body: "ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', 'Arial Rounded MT Bold', system-ui, sans-serif", head: "inherit", weight: 800, track: "0", upper: "none" },
-  { name: "Technical", body: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", head: "ui-monospace, 'SF Mono', 'Roboto Mono', 'Droid Sans Mono', monospace", weight: 600, track: "0.02em", upper: "uppercase" },
+  { name: "Technical", body: "'NS Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", head: "'NS Condensed', 'Arial Narrow', sans-serif", weight: 600, track: "0", upper: "none" },
 ];
 
-// Each shape also changes the header, the cards and the buttons (see [data-shape] rules in styles.css).
+// Each shape also changes the buttons (see [data-shape] rules in styles.css).
 export const SHAPES = [
-  { name: "Soft", id: "soft", radius: 14 },
-  { name: "Sharp", id: "sharp", radius: 2 },
-  { name: "Pill", id: "pill", radius: 22 },
-  { name: "Paper", id: "paper", radius: 6 },
-  { name: "Bold", id: "bold", radius: 10 },
+  { name: "Soft", id: "soft", radius: 8 },
+  { name: "Sharp", id: "sharp", radius: 0 },
+  { name: "Pill", id: "pill", radius: 18 },
+  { name: "Paper", id: "paper", radius: 4 },
+  { name: "Bold", id: "bold", radius: 6 },
 ];
+
+/** The look of pages that belong to no school (sign in, asking for a school code): Palm green. */
+export const APP_LOOK = 2;
 
 export const THEME_COUNT = PALETTES.length * FONTS.length * SHAPES.length * 2;
 
@@ -36,6 +40,8 @@ export function themeParts(n) {
   return { id, palette, font, shape, dark, name: `${palette.name} · ${font.name} · ${shape.name} · ${dark ? "Dark" : "Light"}` };
 }
 export const themeId = (p, f, s, dark) => p + f * 25 + s * 100 + (dark ? 500 : 0);
+/** The school's look with this phone's own light/dark choice on top ("" = keep the school's choice). */
+export const withMode = (n, mode) => { const id = themeParts(n).id; return mode ? (id % 500) + (mode === "dark" ? 500 : 0) : id; };
 
 function hslToRgb(h, s, l) {
   s /= 100; l /= 100;
@@ -59,7 +65,7 @@ export function themeVars(n) {
     ? { bg: hsl(h, Math.min(s, 28), 7), card: hsl(h, Math.min(s, 22), 12), ink: hsl(h, 18, 94), mute: hsl(h, 10, 66), line: hsl(h, Math.min(s, 16), 24), tint: hsl(h, Math.min(s, 40), 18) }
     : { bg: paper ? hsl(42, 38, 95) : hsl(h, Math.min(s, 30), 97), card: paper ? hsl(42, 45, 98) : "#ffffff", ink: hsl(h, Math.min(s, 30), 12), mute: hsl(h, Math.min(s, 10), 40), line: hsl(h, Math.min(s, 18), 86), tint: hsl(h, Math.min(s, 55), 93) };
   return {
-    "--bg": v.bg, "--card": v.card, "--ink": v.ink, "--mute": v.mute, "--line": v.line, "--tint": v.tint,
+    "--bg": v.bg, "--card": v.card, "--ink": v.ink, "--mute": v.mute, "--line": v.line, "--tint": v.tint, "--desk": hsl(h, Math.min(s, 48), dark ? 17 : 25),
     "--pri": hsl(h, s, pl), "--on-pri": onPrimary, "--pri-ink": hsl(h, s, dark ? 74 : 32),
     "--bad": dark ? "#ff8a80" : "#b3261e", "--good": dark ? "#7ddc9a" : "#1b7a3d", "--warn": dark ? "#ffcf70" : "#8a5a00",
     "--r": shape.radius + "px", "--font": font.body, "--head": font.head, "--head-w": font.weight, "--track": font.track, "--upper": font.upper,
@@ -67,12 +73,22 @@ export function themeVars(n) {
   };
 }
 
+// Pure mode: true white or true black behind everything, grey ink, nothing tinted. Only the school's accent
+// colour, letters and corners still come from its theme. Used for the signed-in app; public pages keep the full look.
+const PURE = {
+  light: { "--bg": "#ffffff", "--card": "#ffffff", "--ink": "#111111", "--mute": "#5c5c5c", "--line": "#dcdcdc", "--tint": "#f1f1f1" },
+  dark: { "--bg": "#000000", "--card": "#000000", "--ink": "#f0f0f0", "--mute": "#a0a0a0", "--line": "#333333", "--tint": "#1a1a1a" },
+};
+
 /** Paint a theme onto the page (or onto one element, for previews). */
-export function applyTheme(n, el = document.documentElement) {
-  const vars = themeVars(n);
+export function applyTheme(n, el = document.documentElement, { pure = false } = {}) {
+  const { shape, dark } = themeParts(n);
+  const vars = { ...themeVars(n), ...(pure ? PURE[dark ? "dark" : "light"] : {}) };
   for (const k in vars) el.style.setProperty(k, vars[k]);
-  el.dataset.shape = themeParts(n).shape.id;
+  el.dataset.shape = shape.id;
+  el.dataset.mode = dark ? "dark" : "light";
+  if (pure) el.dataset.pure = ""; else delete el.dataset.pure;
   if (el === document.documentElement) {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeParts(n).shape.id === "bold" ? vars["--pri"] : vars["--bg"]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", vars["--bg"]);
   }
 }

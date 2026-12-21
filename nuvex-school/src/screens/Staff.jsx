@@ -2,15 +2,21 @@ import { useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Crud, Empty, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { PrintJob } from "../docs.jsx";
+import Files from "../files.jsx";
+import { useMembers } from "../data.js";
+import { ROLES } from "../config.js";
+import { LeaveBoard } from "./Leave.jsx";
 import { go, longDate, money, today } from "../util.js";
 
 export default function Staff({ tab = "records" }) {
   const { can, cur } = useSchool();
-  const tabs = [["records", "Staff records"], can("admin", "bursar") && ["payroll", "Payroll"]].filter(Boolean);
+  const members = useMembers();
+  const logins = (members.data || []).map((m) => [m.user_id, `${m.name} (${ROLES[m.role]})`]);
+  const tabs = [["records", "Staff records"], can("admin", "bursar") && ["payroll", "Payroll"], ["leave", "Leave"]].filter(Boolean);
   return (
     <Page title="Staff" back="more">
       <Tabs tabs={tabs} value={tab} onChange={(t) => go(`staff/${t}`)} />
-      {tab === "payroll" && can("admin", "bursar") ? <Payroll /> : (
+      {tab === "payroll" && can("admin", "bursar") ? <Payroll /> : tab === "leave" ? <LeaveBoard /> : (
         <>
           <p className="note">Everyone who works at the school, whether or not they sign in to this app. Logins are managed separately under “Logins & roles”.</p>
           <Crud table="staff" noun="staff member" canWrite={can("admin")} addLabel="Add" defaults={{ status: "active" }}
@@ -21,9 +27,12 @@ export default function Staff({ tab = "records" }) {
               { k: "employee_no", label: "Employee number", half: true }, { k: "gender", label: "Gender", type: "select", options: [["m", "Male"], ["f", "Female"]], half: true },
               { k: "phone", label: "Phone", type: "tel", half: true }, { k: "email", label: "Email", type: "email", half: true },
               { k: "hired_on", label: "Date hired", type: "date", half: true }, { k: "salary", label: `Monthly salary (${cur})`, type: "money", min: 0, half: true },
+              { k: "leave_days", label: "Annual leave (school days a year)", type: "number", min: 0, max: 366, half: true },
+              { k: "user_id", label: "Their login", type: "select", options: logins, empty: "No login", half: true, hint: "Ties this record to the person's login, so their own leave requests land here." },
               { k: "status", label: "Status", type: "select", required: true, options: [["active", "Working here"], ["left", "Left"]] },
               { k: "notes", label: "Notes", type: "textarea" },
-            ]} />
+            ]}
+            extra={(r) => <><h2 className="h">Files: contract, CV, diplomas</h2><Files staffId={r.id} /></>} />
         </>
       )}
     </Page>

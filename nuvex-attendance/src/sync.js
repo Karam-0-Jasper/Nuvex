@@ -41,10 +41,13 @@ export const saveCache = (id, cache) => write(`na.cache.${id}`, cache);
 export const loadQueue = (id) => read(`na.queue.${id}`, []);
 export const pushQueue = (id, ops) => write(`na.queue.${id}`, [...loadQueue(id), ...ops]);
 export const shiftQueue = (id, n) => write(`na.queue.${id}`, loadQueue(id).slice(n));
+// Classes and grades last downloaded, so they still open with no connection.
+export const loadRec = (id) => read(`na.rec.${id}`, { classes: null, detail: {} });
+export const saveRec = (id, rec) => write(`na.rec.${id}`, rec);
 
 /** Logging out removes this account's copy from the phone, so the next person can't read it. */
 export function forget(id) {
-  drop(`na.cache.${id}`); drop(`na.queue.${id}`); drop("na.session");
+  drop(`na.cache.${id}`); drop(`na.queue.${id}`); drop(`na.rec.${id}`); drop("na.session");
 }
 
 /** Signs in (or starts a school), then downloads everything the account may see. */
@@ -129,6 +132,12 @@ const MESSAGES = {
   not_allowed: "Only the school admin can do that.",
   signed_out: "You were logged out. Please log in again.",
   too_many_accounts: "This school has reached the limit of 300 accounts.",
+  not_found: "That was removed, or you no longer have access to it.",
+  class_has_students: "Move or delete this class's students first.",
+  bad_date: "That date of birth doesn't look right.",
+  too_many_classes: "This school has reached the limit of 200 classes.",
+  too_many_subjects: "A class can have up to 30 subjects.",
+  too_many_students: "This school has reached the limit of 5,000 students.",
 };
 export function message(err) {
   const code = err?.code || "";

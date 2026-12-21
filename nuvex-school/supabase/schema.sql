@@ -361,6 +361,110 @@ create table if not exists public.incidents (
 );
 create index if not exists incidents_student on public.incidents (school_id, student_id);
 
+-- Exams: one exam period (e.g. "First semester exam") with its rooms, and its papers (which class sits which subject when).
+-- Rooms are a short list [{"name": "Hall A", "seats": 60}, …]; seats are handed out by the app from that list.
+create table if not exists public.exams (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  year_id uuid not null,
+  name text not null check (char_length(name) between 1 and 80),
+  starts date,
+  ends date,
+  rooms jsonb not null default '[]' check (jsonb_typeof(rooms) = 'array' and jsonb_array_length(rooms) <= 100),
+  rules text check (char_length(rules) <= 1000),
+  created_at timestamptz not null default now(),
+  unique (school_id, id),
+  check (ends is null or starts is null or ends >= starts),
+  foreign key (school_id, year_id) references public.years (school_id, id) on delete cascade
+);
+create index if not exists exams_school on public.exams (school_id, year_id);
+
+create table if not exists public.exam_papers (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  exam_id uuid not null,
+  class_id uuid not null,
+  subject_id uuid,
+  label text check (char_length(label) <= 80),
+  day date not null,
+  starts time not null,
+  ends time not null,
+  room text check (char_length(room) <= 80),
+  invigilator text check (char_length(invigilator) <= 120),
+  check (ends > starts),
+  check (subject_id is not null or label is not null),
+  foreign key (school_id, exam_id) references public.exams (school_id, id) on delete cascade,
+  foreign key (school_id, class_id) references public.classes (school_id, id) on delete cascade,
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists exam_papers_exam on public.exam_papers (school_id, exam_id);
+
+-- How much file storage each school may use. Only the people running Nuvex change it (in SQL), not school admins.
+alter table public.schools add column if not exists files_quota_mb int not null default 1024 check (files_quota_mb >= 0);
+
+-- Which of the 15 print designs (src/designs.js) the school uses for each kind of paper, e.g. {"report_card": 8}.
+-- A missing entry means the original design (0). Admins change it (see the column grant on schools below).
+alter table public.schools add column if not exists doc_designs jsonb not null default '{}'::jsonb;
+alter table public.schools drop constraint if exists schools_doc_designs_ok;
+alter table public.schools add constraint schools_doc_designs_ok check (
+  jsonb_typeof(doc_designs) = 'object' and pg_column_size(doc_designs) < 4000
+  and not jsonb_path_exists(doc_designs, '$.* ? (@.type() != "number" || @ < 0 || @ > 14 || @ != @.floor())'));
+
+-- Scanned papers and other files: birth certificates, old report cards, contracts, diplomas…
+-- The file itself sits in Supabase Storage (private bucket "school-files", at "<school id>/<random id>.<ext>").
+-- This row says whose it is, so the same privacy rules decide who may open it. Each file belongs to exactly one
+-- student or one staff member. A student or staff member who still has files can't be deleted (no lost papers).
+create table if not exists public.files (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  student_id uuid,
+  staff_id uuid,
+  kind text not null check (kind in ('birth_certificate', 'past_results', 'transcript', 'transfer_letter', 'exam_result',
+    'id_document', 'medical', 'photo', 'letter', 'cv', 'qualification', 'contract', 'other')),
+  title text not null check (char_length(title) between 1 and 160),
+  path text not null unique check (
+    split_part(path, '/', 1) = school_id::text
+    and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|pdf)$'),
+  mime text check (char_length(mime) <= 80),
+  bytes bigint not null default 0 check (bytes >= 0),
+  uploaded_by uuid,
+  created_at timestamptz not null default now(),
+  check ((student_id is null) <> (staff_id is null)),
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete restrict,
+  foreign key (school_id, staff_id) references public.staff (school_id, id) on delete restrict
+);
+create index if not exists files_student on public.files (school_id, student_id);
+create index if not exists files_staff on public.files (school_id, staff_id);
+
+-- Staff leave. A staff record can be tied to one login (user_id), so a teacher can ask for leave for themself.
+-- leave_days is how many school days of annual leave the person gets each calendar year (empty = not set).
+alter table public.staff add column if not exists user_id uuid;
+alter table public.staff add column if not exists leave_days int check (leave_days between 0 and 366);
+create unique index if not exists staff_login on public.staff (school_id, user_id) where user_id is not null;
+
+-- One leave request. days (school days, Monday to Friday), who asked, who decided and when are set by the database.
+create table if not exists public.staff_leave (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  staff_id uuid not null,
+  kind text not null check (kind in ('annual', 'sick', 'maternity', 'paternity', 'compassionate', 'study', 'unpaid', 'other')),
+  starts date not null,
+  ends date not null,
+  days int not null default 0,
+  reason text check (char_length(reason) <= 1000),
+  cover text check (char_length(cover) <= 200),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined', 'cancelled')),
+  note text check (char_length(note) <= 500),
+  requested_by uuid,
+  decided_by uuid,
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (ends >= starts and ends - starts <= 366),
+  foreign key (school_id, staff_id) references public.staff (school_id, id) on delete cascade
+);
+create index if not exists staff_leave_school on public.staff_leave (school_id, starts);
+create index if not exists staff_leave_staff on public.staff_leave (staff_id, starts);
+
 -- Student / parent portal sign-in. No policies: only the portal functions below can read these.
 create table if not exists public.portal_access (
   student_id uuid primary key,
@@ -437,6 +541,20 @@ begin
     new.revoked := false;
   elsif tg_table_name = 'incidents' then
     new.reported_by := (select auth.uid());
+  elsif tg_table_name = 'files' then
+    new.uploaded_by := (select auth.uid());
+    new.created_at := now();
+    -- Size and type come from what was really uploaded, not from what the phone says.
+    new.bytes := coalesce((select (o.metadata ->> 'size')::bigint from storage.objects o
+                           where o.bucket_id = 'school-files' and o.name = new.path), new.bytes);
+    new.mime := coalesce((select o.metadata ->> 'mimetype' from storage.objects o
+                          where o.bucket_id = 'school-files' and o.name = new.path), new.mime);
+    -- Lock the school row so two uploads at the same moment can't both slip under the limit.
+    perform 1 from public.schools where id = new.school_id for update;
+    if (select coalesce(sum(bytes), 0) from public.files where school_id = new.school_id) + new.bytes
+       > (select files_quota_mb from public.schools where id = new.school_id)::bigint * 1048576 then
+      raise exception 'storage_full';
+    end if;
   end if;
   return new;
 end $$;
@@ -449,6 +567,8 @@ drop trigger if exists stamp on public.documents;
 create trigger stamp before insert on public.documents for each row execute function private.stamp();
 drop trigger if exists stamp on public.incidents;
 create trigger stamp before insert on public.incidents for each row execute function private.stamp();
+drop trigger if exists stamp on public.files;
+create trigger stamp before insert on public.files for each row execute function private.stamp();
 
 create or replace function private.log() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -467,11 +587,77 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments'] loop
+  foreach t in array array['students', 'payments', 'documents', 'members', 'staff', 'fee_items', 'fee_adjustments', 'files', 'staff_leave'] loop
     execute format('drop trigger if exists log on public.%I', t);
     execute format('create trigger log after insert or update or delete on public.%I for each row execute function private.log()', t);
   end loop;
 end $$;
+
+-- A staff record may only be tied to a login of the same school. When that login is removed, the tie goes too.
+create or replace function private.staff_login() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.user_id is not null
+     and not exists (select 1 from public.members where school_id = new.school_id and user_id = new.user_id) then
+    raise exception 'not_a_login';
+  end if;
+  return new;
+end $$;
+drop trigger if exists login on public.staff;
+create trigger login before insert or update of user_id on public.staff for each row execute function private.staff_login();
+
+create or replace function private.member_gone() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  -- Skip when the whole school is being removed.
+  if exists (select 1 from public.schools where id = old.school_id) then
+    update public.staff set user_id = null where school_id = old.school_id and user_id = old.user_id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists unlink on public.members;
+create trigger unlink after delete on public.members for each row execute function private.member_gone();
+
+-- School days (Monday to Friday) from a to b, both counted.
+create or replace function private.weekdays(a date, b date)
+returns int language sql immutable set search_path = '' as $$
+  select count(*)::int from generate_series(a, b, interval '1 day') d where extract(isodow from d) < 6;
+$$;
+
+-- Leave: the database counts the days, records who asked and who decided, and refuses two requests
+-- for the same person that cover the same day.
+create or replace function private.leave_rules() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.requested_by := (select auth.uid());
+    new.created_at := now();
+  else
+    new.staff_id := old.staff_id;
+    new.requested_by := old.requested_by;
+    new.created_at := old.created_at;
+  end if;
+  if tg_op = 'UPDATE' and new.status = old.status then
+    new.decided_by := old.decided_by; new.decided_at := old.decided_at;
+  elsif new.status = 'pending' then
+    new.decided_by := null; new.decided_at := null;
+  else
+    new.decided_by := (select auth.uid()); new.decided_at := now();
+  end if;
+  new.days := private.weekdays(new.starts, new.ends);
+  if new.status in ('pending', 'approved') then
+    -- Lock the person so two requests sent at the same moment can't both slip through.
+    perform 1 from public.staff where id = new.staff_id for update;
+    if exists (select 1 from public.staff_leave l
+               where l.staff_id = new.staff_id and l.id <> new.id and l.status in ('pending', 'approved')
+                 and l.starts <= new.ends and l.ends >= new.starts) then
+      raise exception 'leave_overlap';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists rules on public.staff_leave;
+create trigger rules before insert or update on public.staff_leave for each row execute function private.leave_rules();
 
 -- ───────────────────────────── Row Level Security ─────────────────────────────
 
@@ -496,7 +682,9 @@ declare
     ['announcements',    '',                             'admin,registrar'],
     ['timetable',        '',                             'admin,registrar'],
     ['books',            '',                             'admin,librarian'],
-    ['loans',            '',                             'admin,librarian']
+    ['loans',            '',                             'admin,librarian'],
+    ['exams',            '',                             'admin,registrar'],
+    ['exam_papers',      '',                             'admin,registrar']
   ];
   i int; rd text; wr text;
 begin
@@ -524,7 +712,7 @@ end $$;
 
 -- Schools: members read; admins edit the profile columns only (never the counters).
 grant select on public.schools to authenticated;
-grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on)
+grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on, doc_designs)
   on public.schools to authenticated;
 create policy read on public.schools for select to authenticated using (id in (select private.mine()));
 create policy change on public.schools for update to authenticated
@@ -596,11 +784,78 @@ create policy change on public.incidents for update to authenticated
 create policy remove on public.incidents for delete to authenticated
   using (school_id in (select private.mine('admin', 'registrar')));
 
+-- Files: student papers → admin and registrar; medical papers → also the nurse; staff papers → admin only.
+-- Teachers never see scanned files.
+create or replace function private.file_ok(p_school uuid, p_staff uuid, p_kind text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.mine(variadic case
+      when p_staff is not null then array['admin']
+      when p_kind = 'medical' then array['admin', 'registrar', 'nurse']
+      else array['admin', 'registrar'] end) s where s = p_school);
+$$;
+-- True when the signed-in person uploaded this storage object themself.
+create or replace function private.file_uploaded(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from storage.objects o
+                 where o.bucket_id = 'school-files' and o.name = p_path and o.owner_id = (select auth.uid())::text);
+$$;
+-- True when a storage object already has its row in public.files (whoever may see it).
+create or replace function private.file_linked(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.files where path = p_path);
+$$;
+grant select, insert, delete on public.files to authenticated;
+grant update (title, kind) on public.files to authenticated;
+create policy read on public.files for select to authenticated using (private.file_ok(school_id, staff_id, kind));
+create policy add on public.files for insert to authenticated
+  with check (private.file_ok(school_id, staff_id, kind) and private.file_uploaded(path));
+create policy change on public.files for update to authenticated
+  using (private.file_ok(school_id, staff_id, kind)) with check (private.file_ok(school_id, staff_id, kind));
+create policy remove on public.files for delete to authenticated using (private.file_ok(school_id, staff_id, kind));
+
+-- The storage bucket: private, 10 MB per file, pictures and PDFs only.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('school-files', 'school-files', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- Upload: only into a folder named after a school where you are admin, registrar or nurse.
+-- Open / delete: files whose row you are allowed to see, plus your own upload that never got its row
+-- (so the app can clean up after a failed save).
+drop policy if exists "school files: upload" on storage.objects;
+create policy "school files: upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'school-files'
+              and (storage.foldername(name))[1] in (select s::text from private.mine('admin', 'registrar', 'nurse') s));
+drop policy if exists "school files: open" on storage.objects;
+create policy "school files: open" on storage.objects for select to authenticated
+  using (bucket_id = 'school-files'
+         and (name in (select f.path from public.files f)
+              or (owner_id = (select auth.uid())::text and not private.file_linked(name))));
+drop policy if exists "school files: remove" on storage.objects;
+create policy "school files: remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'school-files'
+         and (name in (select f.path from public.files f)
+              or (owner_id = (select auth.uid())::text and not private.file_linked(name))));
+
+-- Leave: admin, registrar (to plan cover) and bursar (unpaid leave) see everyone's; anyone sees their own.
+-- Only the admin records, approves or declines; staff ask and cancel through request_leave / cancel_leave below.
+create or replace function private.my_staff()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select id from public.staff where user_id = (select auth.uid());
+$$;
+grant select, insert, update, delete on public.staff_leave to authenticated;
+create policy read on public.staff_leave for select to authenticated
+  using (school_id in (select private.mine('admin', 'registrar', 'bursar')) or staff_id in (select private.my_staff()));
+create policy add on public.staff_leave for insert to authenticated with check (school_id in (select private.mine('admin')));
+create policy change on public.staff_leave for update to authenticated
+  using (school_id in (select private.mine('admin'))) with check (school_id in (select private.mine('admin')));
+create policy remove on public.staff_leave for delete to authenticated using (school_id in (select private.mine('admin')));
+
 grant select on public.audit to authenticated;
 create policy read on public.audit for select to authenticated using (school_id in (select private.mine('admin')));
 
 grant usage on schema private to authenticated;
-grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
+  private.file_uploaded(text), private.file_linked(text), private.my_staff() to authenticated;
 
 -- ───────────────────────────── Functions for signed-in staff ─────────────────────────────
 
@@ -710,6 +965,8 @@ begin
     'present', (select count(*) from public.attendance where school_id = p_school and day = current_date and status in ('p', 'l')),
     'absent', (select count(*) from public.attendance where school_id = p_school and day = current_date and status = 'a'),
     'loans', (select count(*) from public.loans where school_id = p_school and returned_on is null),
+    'leave_waiting', case when exists (select 1 from private.mine('admin') s where s = p_school)
+       then (select count(*) from public.staff_leave where school_id = p_school and status = 'pending') end,
     'paid_month', case when money then (select coalesce(sum(amount), 0) from public.payments
        where school_id = p_school and not voided and paid_on >= date_trunc('month', now())::date) end);
 end $$;
@@ -754,6 +1011,67 @@ begin
   on conflict (student_id) do update set pin_hash = excluded.pin_hash, fails = 0, locked_until = null;
   delete from public.portal_sessions where student_id = s.id;
   return pin;
+end $$;
+
+-- The staff record of the signed-in person in this school. The first time, their login is tied to an untied
+-- record with exactly their name if there is just one, otherwise a new record is made (the admin can fix it later).
+create or replace function private.link_me(p_school uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := (select auth.uid()); m public.members; st uuid; n int;
+begin
+  select id into st from public.staff where school_id = p_school and user_id = me;
+  if found then return st; end if;
+  select * into m from public.members where school_id = p_school and user_id = me;
+  if not found then raise exception 'not_allowed'; end if;
+  select count(*), min(id::text)::uuid into n, st from public.staff
+  where school_id = p_school and user_id is null and status = 'active' and lower(btrim(name)) = lower(btrim(m.name));
+  if n = 1 then
+    update public.staff set user_id = me where id = st;
+  else
+    insert into public.staff (school_id, name, title, user_id)
+    values (p_school, m.name, case m.role when 'admin' then 'Administrator' else initcap(m.role) end, me)
+    returning id into st;
+  end if;
+  return st;
+end $$;
+
+-- A signed-in staff member asks for leave for themself. It waits for the admin.
+create or replace function public.request_leave(p_school uuid, p jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare r uuid;
+begin
+  perform private.need(p_school);
+  insert into public.staff_leave (school_id, staff_id, kind, starts, ends, reason, cover)
+  values (p_school, private.link_me(p_school), p ->> 'kind', (p ->> 'starts')::date, (p ->> 'ends')::date,
+          nullif(btrim(p ->> 'reason'), ''), nullif(btrim(p ->> 'cover'), ''))
+  returning id into r;
+  return r;
+end $$;
+
+-- Take back your own request: any time while it waits, or before the first day once approved.
+create or replace function public.cancel_leave(p_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare l public.staff_leave;
+begin
+  select * into l from public.staff_leave where id = p_id for update;
+  if not found or l.staff_id not in (select private.my_staff()) then raise exception 'not_found'; end if;
+  perform private.need(l.school_id);
+  if not (l.status = 'pending' or (l.status = 'approved' and l.starts > current_date)) then raise exception 'too_late'; end if;
+  update public.staff_leave set status = 'cancelled' where id = p_id;
+end $$;
+
+-- Your own leave in this school: your yearly allowance and your last 100 requests.
+create or replace function public.my_leave(p_school uuid)
+returns json language plpgsql stable security definer set search_path = '' as $$
+declare st public.staff;
+begin
+  perform private.need(p_school);
+  select * into st from public.staff where school_id = p_school and user_id = (select auth.uid());
+  if not found then return json_build_object('staff', null, 'rows', '[]'::json); end if;
+  return json_build_object(
+    'staff', json_build_object('id', st.id, 'name', st.name, 'leave_days', st.leave_days),
+    'rows', coalesce((select json_agg(x) from (select * from public.staff_leave where staff_id = st.id
+                                               order by starts desc limit 100) x), '[]'::json));
 end $$;
 
 -- ───────────────────────────── Functions for people with no staff login ─────────────────────────────
@@ -942,7 +1260,8 @@ revoke all on all functions in schema public from public, anon, authenticated;
 grant execute on function
   public.create_school(text, text, text, text), public.make_join_code(uuid, text, text), public.join_school(text),
   public.new_year(uuid, text, boolean), public.accept_application(uuid, uuid), public.fee_balances(uuid, uuid),
-  public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb)
+  public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb),
+  public.request_leave(uuid, jsonb), public.cancel_leave(uuid), public.my_leave(uuid)
   to authenticated;
 grant execute on function
   public.school_public(text), public.submit_application(text, jsonb), public.application_status(text, text),
@@ -954,5 +1273,6 @@ grant execute on function
 -- (portal sessions, the sign-in brake) runs only from inside the functions above. Done last so it
 -- also covers helpers created further down on a first run.
 revoke all on all functions in schema private from public, anon, authenticated;
-grant execute on function private.mine(text[]), private.can_grade(uuid, uuid) to authenticated;
+grant execute on function private.mine(text[]), private.can_grade(uuid, uuid), private.file_ok(uuid, uuid, text),
+  private.file_uploaded(text), private.file_linked(text), private.my_staff() to authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;

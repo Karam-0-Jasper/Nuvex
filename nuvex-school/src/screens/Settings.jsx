@@ -3,7 +3,7 @@ import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Empty, Field, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { useMembers } from "../data.js";
 import { ROLE_HELP, ROLES } from "../config.js";
-import { applyTheme, FONTS, PALETTES, SHAPES, themeId, themeParts, themeVars, THEME_COUNT } from "../themes.js";
+import { FONTS, PALETTES, SHAPES, themeId, themeParts, themeVars, THEME_COUNT } from "../themes.js";
 import { appUrl, go, groupCode, longDate, shrinkImage } from "../util.js";
 
 export default function Settings({ tab = "profile" }) {
@@ -39,7 +39,7 @@ function Profile() {
   return (
     <>
       <div className="who">
-        {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">{school.name[0]}</span>}
+        {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">No logo yet</span>}
         <div className="stack">
           <label className="btn">{school.logo ? "Change logo" : "Add logo"}<input type="file" accept="image/*" hidden onChange={logo} /></label>
           {school.logo ? <button className="btn ghost" onClick={() => save(school, { logo: null }, reloadSchool)}>Remove logo</button> : null}
@@ -76,20 +76,19 @@ function Look() {
   const setId = (n) => { const t = themeParts(n); setP(PALETTES.indexOf(t.palette)); setF(FONTS.indexOf(t.font)); setS(SHAPES.indexOf(t.shape)); setDark(t.dark); };
   async function apply() {
     setBusy(true); setErr("");
-    try { await save(school, { theme: id }, reloadSchool); applyTheme(id); } catch (e) { setErr(e.message); }
+    try { await save(school, { theme: id }, reloadSchool); } catch (e) { setErr(e.message); }
     setBusy(false);
   }
-  const preview = useMemo(() => themeVars(id), [id]);
+  const preview = useMemo(() => { const { "color-scheme": colorScheme, ...vars } = themeVars(id); return { ...vars, colorScheme }; }, [id]);
   return (
     <>
       <p className="note">{THEME_COUNT.toLocaleString()} looks. Everyone at the school sees the one you choose, and it colours report cards, letters and ID cards too.</p>
       <div className="preview" style={preview} data-shape={parts.shape.id}>
-        <div className="pv-top">{school.logo ? <img src={school.logo} alt="" /> : <span className="brand-mark">{school.name[0]}</span>}<b>{school.name}</b></div>
+        <header className="pub-head">{school.logo ? <img src={school.logo} alt="" /> : null}<div><b>{school.name}</b>{school.motto ? <span>{school.motto}</span> : null}</div></header>
         <div className="pv-body">
           <h3>Look no. {id + 1}</h3>
           <p>{parts.name}</p>
-          <div className="pv-row"><span className="btn pri">Save</span><span className="btn">Cancel</span><span className="pill">active</span></div>
-          <div className="pv-card"><b>Grade 10A</b><span>34 students · 96% present</span></div>
+          <div className="pv-row"><span className="btn pri">Save</span><span className="btn">Cancel</span></div>
         </div>
       </div>
       <h2 className="h">Colour</h2>
@@ -105,6 +104,7 @@ function Look() {
       <h2 className="h">Shape</h2>
       <div className="chips">{SHAPES.map((x, i) => <button key={x.name} className={"chip" + (s === i ? " is-on" : "")} style={{ borderRadius: x.radius }} onClick={() => setS(i)}>{x.name}</button>)}</div>
       <h2 className="h">Light or dark</h2>
+      <p className="field-h">Used on the school's public pages, the parent portal and printed papers. Inside the app, everyone sees pure white or pure black (following their phone, or the button at the top), with the school's colour, letters and corners.</p>
       <div className="chips"><button className={"chip" + (!dark ? " is-on" : "")} onClick={() => setDark(false)}>Light</button><button className={"chip" + (dark ? " is-on" : "")} onClick={() => setDark(true)}>Dark</button></div>
       <div className="bar wrap">
         <label className="field"><span className="field-l">Or type a look number (1 to {THEME_COUNT})</span>

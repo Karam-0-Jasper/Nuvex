@@ -5,7 +5,7 @@ import { supabase } from "./supabase.js";
 import { ROSTER } from "./config.js";
 
 export default function Admin({ me, members, grants, reload }) {
-  const [form, setForm] = useState({ email: "", full_name: "", title: "", is_boss: false });
+  const [form, setForm] = useState({ email: "", full_name: "", title: "", is_boss: false, finance: false });
   const [reviewer, setReviewer] = useState("");
   const [target, setTarget] = useState("all");
   const [msg, setMsg] = useState(null);
@@ -34,7 +34,7 @@ export default function Admin({ me, members, grants, reload }) {
     e.preventDefault();
     const row = { ...form, email: form.email.trim().toLowerCase(), full_name: form.full_name.trim(), title: form.title.trim() };
     act(() => supabase.from("members").insert(row), `${row.full_name} added. They can now create an account with ${row.email}.`)
-      .then((ok) => ok && setForm({ email: "", full_name: "", title: "", is_boss: false }));
+      .then((ok) => ok && setForm({ email: "", full_name: "", title: "", is_boss: false, finance: false }));
   }
 
   function grant(e) {
@@ -55,7 +55,7 @@ export default function Admin({ me, members, grants, reload }) {
             <span className="muted small">Not added yet. Tap a name, then type their email:</span>
             <div className="chips">
               {missing.map((r) => (
-                <button type="button" key={r.full_name} className="chip button" onClick={() => setForm({ ...form, full_name: r.full_name, title: r.title, is_boss: Boolean(r.is_boss) })}>
+                <button type="button" key={r.full_name} className="chip button" onClick={() => setForm({ ...form, full_name: r.full_name, title: r.title, is_boss: Boolean(r.is_boss), finance: Boolean(r.finance) })}>
                   {r.full_name}
                 </button>
               ))}
@@ -66,6 +66,7 @@ export default function Admin({ me, members, grants, reload }) {
         <label>Role<input maxLength={80} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
         <label>Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={form.is_boss} onChange={(e) => setForm({ ...form, is_boss: e.target.checked })} /> Boss access (sees everything, manages the team)</label>
+        <label className="check"><input type="checkbox" checked={form.finance} onChange={(e) => setForm({ ...form, finance: e.target.checked })} /> Finance access (contracts, prices and payments)</label>
         <button className="btn primary" disabled={busy}>Add to team</button>
       </form>
 
@@ -75,11 +76,19 @@ export default function Admin({ me, members, grants, reload }) {
         {members.map((m) => (
           <li key={m.email} className={`row between ${m.active ? "" : "faded"}`}>
             <span className="grow">
-              <strong>{m.full_name}</strong>{m.is_boss && <span className="chip tiny">Boss</span>}
+              <strong>{m.full_name}</strong>{m.is_boss && <span className="chip tiny">Boss</span>}{m.finance && !m.is_boss && <span className="chip tiny">Finance</span>}
               <span className="muted small block">{m.title}</span>
               <span className="muted small block">{m.email} · {!m.active ? "removed" : m.user_id ? "signed up" : "not signed up yet"}</span>
             </span>
             {m.user_id !== me && (
+              <span className="stack tight">
+              {m.active && !m.is_boss && (
+                <button className="btn small ghost" disabled={busy}
+                  onClick={() => act(() => supabase.from("members").update({ finance: !m.finance }).eq("email", m.email),
+                    m.finance ? `${m.full_name} no longer sees contract money.` : `${m.full_name} can now manage contracts and see prices.`)}>
+                  {m.finance ? "Remove finance" : "Give finance"}
+                </button>
+              )}
               <button className={`btn small ${m.active ? "ghost" : ""}`} disabled={busy}
                 onClick={() => {
                   if (m.active && !confirm(`Remove ${m.full_name}? They lose access immediately.`)) return;
@@ -87,6 +96,7 @@ export default function Admin({ me, members, grants, reload }) {
                 }}>
                 {m.active ? "Remove" : "Restore"}
               </button>
+              </span>
             )}
           </li>
         ))}

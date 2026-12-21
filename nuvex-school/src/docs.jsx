@@ -1,10 +1,15 @@
 // Every paper the school prints, as templates that fill themselves in from the database.
 // A template gets { school, data } and returns one A4 page (or an ID card). The look follows the school's theme.
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { PrintArea } from "./ui.jsx";
 import { themeParts, themeVars } from "./themes.js";
 import { cellValue, colsFor, gpa } from "./grades.js";
 import { appUrl, DAYS, GENDER, groupCode, longDate, money } from "./util.js";
+import { DESIGNS, designFor, loadLetters, uprightCard } from "./designs.js";
+import { Art, Crest } from "./paper-art.jsx";
+
+// Which of the 15 designs (designs.js) the page being drawn uses. Set by DocPage.
+const DesignCtx = createContext(0);
 
 export const DOC_TYPES = [
   { id: "report_card", name: "Report card", uniName: "Grade report", who: "student", official: true, help: "Marks for this year, with averages and attendance." },
@@ -23,21 +28,29 @@ export const DOC_TYPES = [
 ];
 export const docName = (t, kind) => { const d = DOC_TYPES.find((x) => x.id === t); return d ? (kind === "university" && d.uniName) || d.name : t; };
 
-/** Paper is always white with dark ink; only the accent colour and border style come from the theme. */
-function paperStyle(school) {
+/** Paper has dark ink on a light page. The colours come from the design, or from the school's look for designs that
+ *  keep the school's colour. */
+function paperStyle(school, design = 0) {
   const light = themeVars(themeParts(school.theme).id % 500); // the light twin of the school's theme
-  return { "--doc-accent": light["--pri"], "--doc-on": light["--on-pri"], "--doc-tint": light["--tint"], fontFamily: light["--font"] };
+  const d = DESIGNS[design] || DESIGNS[0];
+  const accent = d.own ? light["--pri"] : d.accent;
+  return {
+    "--doc-accent": accent, "--doc-on": d.own ? light["--on-pri"] : d.on, "--doc-tint": d.own ? light["--tint"] : d.tint,
+    "--doc-second": d.second || accent, "--doc-paper": d.paper || "#fff", fontFamily: d.font || light["--font"],
+  };
 }
+/** The attributes every paper's outer box gets: its design and that design's colours and letters. */
+const paperAttrs = (school, design) => ({ "data-design": design, style: paperStyle(school, design) });
 
 function Letterhead({ school }) {
   return (
     <header className="doc-head">
-      {school.logo ? <img src={school.logo} alt="" /> : <span className="doc-mark">{school.name[0]}</span>}
+      <Crest school={school} />
       <div>
         <strong>{school.name}</strong>
         {school.motto ? <em>{school.motto}</em> : null}
-        <small>{[school.address, school.phone, school.email].filter(Boolean).join(" · ")}</small>
       </div>
+      <address>{[school.address, school.phone, school.email].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</address>
     </header>
   );
 }
@@ -54,8 +67,10 @@ function Foot({ school, issued, signers = [school.head_name ? `${school.head_nam
 }
 
 function Sheet({ school, title, issued, signers, children, landscape }) {
+  const design = useContext(DesignCtx);
   return (
-    <article className={"doc" + (landscape ? " is-wide" : "")} data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
+    <article className={"doc" + (landscape ? " is-wide" : "")} {...paperAttrs(school, design)}>
+      <Art school={school} design={design} wide={landscape} />
       <Letterhead school={school} />
       {title ? <h1 className="doc-title">{title}</h1> : null}
       <div className="doc-body">{children}</div>
@@ -118,14 +133,20 @@ const TEMPLATES = {
     );
   },
   id_card({ school, st, cls, d }) {
+    const design = useContext(DesignCtx);
     return (
-      <article className="idcard" data-shape={themeParts(school.theme).shape.id} style={paperStyle(school)}>
-        <header>{school.logo ? <img src={school.logo} alt="" /> : null}<strong>{school.name}</strong></header>
+      <article className={"idcard" + (uprightCard(design) ? " is-up" : "")} {...paperAttrs(school, design)}>
+        <Art school={school} design={design} card />
+        <header><Crest school={school} /><strong>{school.name}</strong></header>
         <div className="idcard-b">
           {d.photo ? <img className="idcard-p" src={d.photo} alt="" /> : <span className="idcard-p">Photo</span>}
-          <div><b>{st.name}</b><span>{st.student_no}</span><span>{cls?.name}</span><span>{cls?.year}</span>{st.guardian_phone ? <span>In an emergency: {st.guardian_phone}</span> : null}</div>
+          <div>
+            <b>{st.name}</b><span className="id-no">{st.student_no}</span>
+            <span className="id-cls">{cls?.name}</span><span className="id-yr">{cls?.year}</span>
+            {st.guardian_phone ? <span className="id-ice">Emergency {st.guardian_phone}</span> : null}
+          </div>
         </div>
-        <footer>STUDENT · If found, please return to {school.name}{school.phone ? `, ${school.phone}` : ""}</footer>
+        <footer>Student. If found, return to the school{school.phone ? ` or call ${school.phone}` : ""}.</footer>
       </article>
     );
   },
@@ -238,7 +259,7 @@ const TEMPLATES = {
       <Sheet school={school} title={extra.subject || "Notice"} signers={[school.head_name ? `${school.head_name}, Head of School` : "Head of School"]}>
         <p className="doc-date">{todayLong()}</p><p>Dear parents and guardians of {cls.name},</p>
         {(extra.body || "").split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}
-        <div className="doc-slip"><p>✂ Please cut here, fill in and return to the school.</p>
+        <div className="doc-slip"><p>Cut here, fill in and return to the school.</p>
           <p>Student's name: ______________________________ &nbsp; Class: {cls.name}</p>
           <p>I have read the letter about “{extra.subject}”. &nbsp; ☐ I agree &nbsp; ☐ I do not agree</p>
           <p>Parent or guardian's name and signature: ______________________________ &nbsp; Date: ____________</p></div>
@@ -268,6 +289,63 @@ const TEMPLATES = {
       </Sheet>
     );
   },
+  // ── Exams ── d.exam = the exam row, d.papers = its papers with .what (subject name) and .className.
+  exam_timetable({ school, cls, d }) {
+    const mine = d.papers.filter((p) => p.class_id === cls.id);
+    return (
+      <Sheet school={school} title={`${d.exam.name}: ${cls.name}`} signers={["Registrar"]}>
+        <p className="doc-small">{cls.year}{d.exam.starts ? ` · ${longDate(d.exam.starts)}${d.exam.ends && d.exam.ends !== d.exam.starts ? ` to ${longDate(d.exam.ends)}` : ""}` : ""}</p>
+        {mine.length ? <PaperTable papers={mine} /> : <p>No papers have been set for this class.</p>}
+        {d.exam.rules ? <section className="doc-sec"><h2>Exam rules</h2>{d.exam.rules.split(/\n+/).map((r, i) => <p key={i} className="doc-small">{r}</p>)}</section> : null}
+      </Sheet>
+    );
+  },
+  exam_master({ school, d }) {
+    const days = [...new Set(d.papers.map((p) => p.day))].sort();
+    return (
+      <Sheet school={school} title={`${d.exam.name}: Full Timetable`} signers={["Registrar", school.head_name ? `${school.head_name}, Head of School` : "Head of School"]}>
+        {days.map((day) => (
+          <section key={day} className="doc-sec"><h2>{longDate(day)}</h2>
+            <table className="doc-t"><thead><tr><th>Time</th><th>Class</th><th>Paper</th><th>Room</th><th>Invigilator</th></tr></thead>
+              <tbody>{d.papers.filter((p) => p.day === day).map((p) => <tr key={p.id}><td>{p.starts.slice(0, 5)}–{p.ends.slice(0, 5)}</td><th>{p.className}</th><td>{p.what}</td><td>{p.room || ""}</td><td>{p.invigilator || ""}</td></tr>)}</tbody></table>
+          </section>
+        ))}
+        {!days.length ? <p>No papers have been set.</p> : null}
+      </Sheet>
+    );
+  },
+  exam_card({ school, st, cls, d }) {
+    const mine = d.papers.filter((p) => p.class_id === st.class_id);
+    const seat = d.seats?.[st.id];
+    const design = useContext(DesignCtx);
+    return (
+      <article className="excard" {...paperAttrs(school, design)}>
+        <Art school={school} design={design} card />
+        <header><Crest school={school} /><div><strong>{school.name}</strong><span>Examination card, {d.exam.name}</span></div></header>
+        <div className="excard-b">
+          {d.photos?.[st.id] ? <img className="idcard-p" src={d.photos[st.id]} alt="" /> : <span className="idcard-p">Photo</span>}
+          <dl>
+            <div><dt>Name</dt><dd><b>{st.name}</b></dd></div>
+            <div><dt>Number</dt><dd>{st.student_no}</dd></div>
+            <div><dt>{school.kind === "university" ? "Programme" : "Class"}</dt><dd>{cls?.name}</dd></div>
+            {seat ? <div><dt>Seat</dt><dd><b>{seat.room} · seat {seat.seat}</b></dd></div> : null}
+            {d.cleared ? <div><dt>Fees</dt><dd><b>Cleared</b></dd></div> : null}
+          </dl>
+        </div>
+        {mine.length ? <PaperTable papers={mine} small /> : null}
+        <footer><span>Bring this card to every paper. No card, no entry.</span><span className="excard-sign">Registrar</span></footer>
+      </article>
+    );
+  },
+  seating_list({ school, d }) {
+    return (
+      <Sheet school={school} title={`Seating & Attendance: ${d.room.name}`} signers={["Invigilator", "Registrar"]}>
+        <p className="doc-small">{d.exam.name} · {d.room.list.length} of {d.room.seats} seats used · Students sign each day they sit a paper.</p>
+        <table className="doc-t sign"><thead><tr><th>Seat</th><th>Name</th><th>Number</th><th>Class</th><th>Day 1</th><th>Day 2</th><th>Day 3</th><th>Day 4</th></tr></thead>
+          <tbody>{d.room.list.map(({ student, seat, className }) => <tr key={student.id}><td>{seat}</td><th>{student.name}</th><td>{student.student_no}</td><td>{className}</td><td /><td /><td /><td /></tr>)}</tbody></table>
+      </Sheet>
+    );
+  },
   pin_slip({ school, d }) {
     return (
       <Sheet school={school} title="Portal Access" signers={[]}>
@@ -278,10 +356,17 @@ const TEMPLATES = {
   },
 };
 
-/** One document page. `page` = { type, st?, cls?, d?, issued?, extra? } */
+function PaperTable({ papers, small }) {
+  return (
+    <table className={"doc-t" + (small ? " is-small" : "")}><thead><tr><th>Day</th><th>Time</th><th>Paper</th>{small ? null : <><th>Room</th><th>Invigilator</th></>}</tr></thead>
+      <tbody>{papers.map((p) => <tr key={p.id}><td>{longDate(p.day)}</td><td>{p.starts.slice(0, 5)}–{p.ends.slice(0, 5)}</td><th>{p.what}</th>{small ? null : <><td>{p.room || ""}</td><td>{p.invigilator || ""}</td></>}</tr>)}</tbody></table>
+  );
+}
+
+/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design? } (no design = the school's choice). */
 export function DocPage({ school, page }) {
   const T = TEMPLATES[page.type];
-  return T ? <T school={school} extra={{}} {...page} /> : null;
+  return T ? <DesignCtx.Provider value={designFor(school, page.type, page.design)}><T school={school} extra={{}} {...page} /></DesignCtx.Provider> : null;
 }
 
 /**
@@ -290,8 +375,11 @@ export function DocPage({ school, page }) {
  */
 export function PrintJob({ school, pages }) {
   useEffect(() => {
-    const t = setTimeout(() => window.print(), 300); // give photos and logos a moment to paint
-    return () => clearTimeout(t);
-  }, []);
+    // Wait for the design's letters (at most 4 seconds on a slow connection), then give photos a moment to paint.
+    let live = true, t;
+    const late = new Promise((r) => setTimeout(r, 4000));
+    Promise.race([loadLetters([...new Set(pages.map((p) => designFor(school, p.type, p.design)))]), late]).then(() => { if (live) t = setTimeout(() => window.print(), 300); });
+    return () => { live = false; clearTimeout(t); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <PrintArea>{pages.map((p, i) => <DocPage key={i} school={school} page={p} />)}</PrintArea>;
 }

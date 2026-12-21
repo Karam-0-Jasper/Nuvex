@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { from, refresh, rpc, run, useLoad } from "../db.js";
-import { Avatar, Empty, Field, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
+import { Empty, Field, Form, Icon, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, feeSummary, STUDENT_FIELDS, useClasses } from "../data.js";
 import { averages, colsFor, cellValue, gpa, scoreMap } from "../grades.js";
+import Files from "../files.jsx";
+import { templatesFor } from "../gallery.jsx";
 import { appUrl, downloadCsv, GENDER, go, longDate, money, shortDate, shrinkImage, today } from "../util.js";
 
+const initial = (name) => (name.trim()[0] || "").toUpperCase();
 const STATUS_TONE = { active: "", suspended: "warn", graduated: "good", left: "mute" };
 
 export default function Students() {
@@ -45,10 +48,11 @@ export default function Students() {
       </div>
       <Status q={q} empty={term ? `Nobody matches “${term}”.` : "No students here yet."}>
         <ul className="list">
-          {(q.data || []).map((s) => (
-            <Row key={s.id} href={`#/student/${s.id}`} lead={<Avatar name={s.name} />} title={s.name}
-              sub={`${s.student_no} · ${className(s.class_id)}`} right={s.status !== "active" ? <Pill tone={STATUS_TONE[s.status]}>{s.status}</Pill> : "›"} />
-          ))}
+          {(q.data || []).map((s, i, all) => {
+            const letter = initial(s.name); // shown once, beside the first name that starts with it
+            return <Row key={s.id} href={`#/student/${s.id}`} lead={<span className="row-i" aria-hidden="true">{i && initial(all[i - 1].name) === letter ? "" : letter}</span>} title={s.name}
+              sub={<>{className(s.class_id)}{s.status !== "active" ? <Pill tone={STATUS_TONE[s.status]}>{s.status}</Pill> : null}</>} right={s.student_no} />;
+          })}
         </ul>
         {q.data?.length === 300 ? <p className="note">Showing the first 300. Pick a {w.class} or search to narrow it down.</p> : null}
       </Status>
@@ -111,7 +115,7 @@ export function StudentPage({ id, tab = "profile" }) {
   const photo = useLoad(`${school.id}:photo:${id}`, async () => (await run(from("student_photos").select("data").eq("student_id", id)))[0]?.data || "");
   const st = q.data;
   const tabs = [["profile", "Profile"], ["grades", "Grades"], can("admin", "bursar", "registrar") && ["fees", "Fees"], ["attendance", "Attendance"],
-    can("admin", "registrar", "teacher") && ["conduct", "Conduct"], can("admin", "registrar", "nurse") && ["health", "Health"], can("admin", "registrar") && ["portal", "Portal"]].filter(Boolean);
+    can("admin", "registrar", "teacher") && ["conduct", "Conduct"], can("admin", "registrar", "nurse") && ["health", "Health"], can("admin", "registrar", "nurse") && ["files", "Files"], can("admin", "registrar") && ["portal", "Portal"]].filter(Boolean);
   if (!st) return <Page title="Student" back="students"><Status q={q} /></Page>;
   const cls = classes.data?.find((c) => c.id === st.class_id);
   return (
@@ -123,13 +127,14 @@ export function StudentPage({ id, tab = "profile" }) {
       {tab === "attendance" ? <StudentAttendance st={st} /> : null}
       {tab === "conduct" ? <Conduct st={st} /> : null}
       {tab === "health" ? <Health st={st} /> : null}
+      {tab === "files" ? <Files studentId={st.id} /> : null}
       {tab === "portal" ? <PortalAccess st={st} /> : null}
     </Page>
   );
 }
 
 function Profile({ st, photo, reload, opts, cls }) {
-  const { school, can } = useSchool();
+  const { school, can, role, w } = useSchool();
   const [edit, setEdit] = useState(false);
   const [err, setErr] = useState("");
   const canWrite = can("admin", "registrar");
@@ -143,30 +148,38 @@ function Profile({ st, photo, reload, opts, cls }) {
     } catch (e2) { setErr(e2.message); }
   }
   const info = [
-    ["Status", { active: "Active", suspended: "Suspended", graduated: "Graduated", left: "Left the school" }[st.status]], ["Gender", GENDER[st.gender]], ["Date of birth", longDate(st.dob)], ["Phone", st.phone && <a href={`tel:${st.phone}`}>{st.phone}</a>],
+    ["Gender", GENDER[st.gender]], ["Date of birth", longDate(st.dob)], ["Phone", st.phone && <a href={`tel:${st.phone}`}>{st.phone}</a>],
     ["Email", st.email], ["Address", st.address], ["Nationality", st.nationality], ["Previous school", st.prev_school],
-    ["Parent or guardian", st.guardian && `${st.guardian}${st.guardian_relation ? ` (${st.guardian_relation})` : ""}`],
-    ["Guardian's phone", st.guardian_phone && <a href={`tel:${st.guardian_phone}`}>{st.guardian_phone}</a>],
     ["Admitted", longDate(st.admitted_on)], ["Notes", st.notes],
   ].filter(([, v]) => v);
+  const status = { active: "Active", suspended: "Suspended", graduated: "Graduated", left: "Left the school" }[st.status];
+  const face = photo.data ? <img src={photo.data} alt={`Photo of ${st.name}`} /> : <Icon name="person" size={40} />;
+  // The papers people ask for most, each opening with this student already chosen.
+  const papers = templatesFor(school, role).filter((t) => ["report_card", "transcript", "id_card", "enrollment", "fee_statement"].includes(t.id));
   return (
     <>
       <div className="who">
-        <Avatar name={st.name} src={photo.data || undefined} size={84} />
-        <div className="stack">
-          {canWrite ? <label className="btn">{photo.data ? "Change photo" : "Add photo"}<input type="file" accept="image/*" hidden onChange={pickPhoto} /></label> : null}
-          {canWrite ? <button className="btn pri" onClick={() => setEdit(true)}>Edit details</button> : null}
+        {canWrite ? <label className="photo">{face}<span className={photo.data ? "photo-c" : ""}>{photo.data ? "Change" : "Add photo"}</span><input type="file" accept="image/*" hidden onChange={pickPhoto} /></label> : <span className="photo">{face}</span>}
+        <div className="who-m">
+          <p><b>{status}</b><span>{cls ? cls.name : "No " + w.class}</span></p>
+          {st.guardian || st.guardian_phone ? <p><b>{st.guardian || "Guardian"}</b><span>{st.guardian_relation || "Parent or guardian"}</span>{st.guardian_phone ? <a href={`tel:${st.guardian_phone}`}>{st.guardian_phone}</a> : null}</p> : null}
+          {canWrite ? <button className="btn" onClick={() => setEdit(true)}>Edit details</button> : null}
         </div>
       </div>
       {err ? <p className="err" role="alert">{err}</p> : null}
-      <dl className="info">{info.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <div className="stack"><a className="btn" href="#/documents">Make a document for this student</a></div>
+      {papers.length ? (
+        <>
+          <h2 className="h">Print for {st.name.trim().split(/\s+/)[0]}</h2>
+          <ul className="quick" role="list">{papers.map((t) => <li key={t.id}><a href={`#/documents/${t.id}/for/${st.id}`}>{t.name}</a></li>)}<li><a href="#/documents">All templates</a></li></ul>
+        </>
+      ) : null}
+      {info.length ? <><h2 className="h">Details</h2><dl className="info">{info.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></> : null}
       {edit ? (
         <Sheet title="Edit student" onClose={() => setEdit(false)}>
           <Form fields={STUDENT_FIELDS(opts)} initial={st} deleteLabel="Delete student"
             onSubmit={async (v) => { await run(from("students").update(v).eq("id", st.id)); refresh(`${school.id}:students`); setEdit(false); reload(); }}
             onDelete={async () => { await run(from("students").delete().eq("id", st.id)); refresh(`${school.id}:students`, `${school.id}:stats`); go("students"); }}>
-            <p className="field-h">Deleting removes this student's grades and attendance too. It is refused if they have payments on record; set the status to “Left the school” instead.</p>
+            <p className="field-h">Deleting removes this student's grades and attendance too. It is refused if they have payments or scanned files on record; set the status to “Left the school” instead.</p>
           </Form>
         </Sheet>
       ) : null}
