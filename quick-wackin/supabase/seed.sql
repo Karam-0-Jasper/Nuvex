@@ -1,5 +1,5 @@
--- Made by `npm run seed` from src/menu.js. Do not edit by hand.
--- Safe to run again: dishes already in the database keep the price the kitchen set.
+-- Made by `npm run seed`. Do not edit by hand.
+-- Safe to run again: anything already in the database keeps the price and count the shop set.
 insert into public.menu_items (id, section, name, price, note, days, sort) values
   ('torborgee', 'specials', 'Torborgee', 9, '', '{1,3}', 0),
   ('palm-butter', 'specials', 'Palm Butter', 9, '', '{3}', 1),
@@ -52,3 +52,55 @@ insert into public.menu_items (id, section, name, price, note, days, sort) value
   ('stout', 'drinks', 'Stout', 3.5, '', null, 48),
   ('breezer', 'drinks', 'Breezer', 3.5, '', null, 49)
 on conflict (id) do nothing;
+
+insert into public.ingredients (name, unit) values
+  ('Rice', 'bag'),
+  ('Attieke', 'bag'),
+  ('Flour', 'bag'),
+  ('Sugar', 'bag'),
+  ('Charcoal', 'bag'),
+  ('Palm oil', 'gallon'),
+  ('Vegetable oil', 'gallon'),
+  ('Potato greens', 'bundle'),
+  ('Cassava leaf', 'bundle'),
+  ('Bitter leaf', 'bundle'),
+  ('Palava leaf', 'bundle'),
+  ('Okra', 'kg'),
+  ('Palm nuts', 'kg'),
+  ('Kidney beans', 'kg'),
+  ('Bitterballs', 'kg'),
+  ('Onions', 'kg'),
+  ('Pepper', 'kg'),
+  ('Tomatoes', 'kg'),
+  ('Eddoes', 'kg'),
+  ('Cassava', 'kg'),
+  ('Potatoes', 'kg'),
+  ('Chicken', 'kg'),
+  ('Chicken wings', 'kg'),
+  ('Beef', 'kg'),
+  ('Beef patties', 'kg'),
+  ('Goat meat', 'kg'),
+  ('Fish', 'kg'),
+  ('Dry fish', 'kg'),
+  ('Bacon', 'kg'),
+  ('Sausage meat', 'kg'),
+  ('Plantain', 'piece'),
+  ('Burger buns', 'piece'),
+  ('Eggs', 'piece'),
+  ('Cheese slices', 'piece'),
+  ('Takeaway plates', 'piece'),
+  ('Seasoning cubes', 'pack'),
+  ('Salt', 'pack'),
+  ('Butter', 'pack'),
+  ('Bottled water', 'bottle'),
+  ('Coke', 'bottle'),
+  ('Fanta', 'bottle'),
+  ('Sprite', 'bottle'),
+  ('Tonic', 'bottle'),
+  ('Beer', 'bottle'),
+  ('Heineken', 'bottle'),
+  ('Tsingtao', 'bottle'),
+  ('Savanna Dry', 'bottle'),
+  ('Stout', 'bottle'),
+  ('Breezer', 'bottle')
+on conflict (name) do nothing;
