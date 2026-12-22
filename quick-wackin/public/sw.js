@@ -1,6 +1,6 @@
 // Lets the menu open with no signal. Pages come from the network first (so updates show),
 // built files and pictures from the phone first. Orders and prices from the database are never cached.
-const CACHE = "qw-1";
+const CACHE = "qw-2";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => clients.claim())
