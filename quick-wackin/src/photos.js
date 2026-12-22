@@ -313,6 +313,84 @@ export const PHOTOS = {
   "page": "https://commons.wikimedia.org/wiki/File:Grilled_Cheeseburger_Patties.jpg",
   "like": "Photo shows patties with cheese"
  },
+ "roasted-meat": {
+  "file": "roast-meat",
+  "by": "Major Lyte",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "title": "Suya with sliced tomatoes",
+  "page": "https://commons.wikimedia.org/wiki/File:Suya_with_sliced_tomatoes.jpg"
+ },
+ "dry-rice": {
+  "file": "dry-rice",
+  "by": "Kyeibaa4gh",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "title": "Angwa moo. Aka oil rice",
+  "page": "https://commons.wikimedia.org/wiki/File:Angwa_moo._Aka_oil_rice.jpg",
+  "like": "Photo shows a similar rice plate from Ghana"
+ },
+ "check-rice-and-gravy": {
+  "file": "check-rice",
+  "by": "Bonnahjnr",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "title": "Waakye and Fish",
+  "page": "https://commons.wikimedia.org/wiki/File:Waakye_and_Fish.JPG",
+  "like": "Photo shows a similar dish, rice cooked with beans"
+ },
+ "coke": {
+  "file": "cola",
+  "by": "Summi from German Wikipedia",
+  "lic": "Public domain",
+  "licurl": "",
+  "title": "Coca-Cola Glas mit Eis",
+  "page": "https://commons.wikimedia.org/wiki/File:Coca-Cola_Glas_mit_Eis.jpg"
+ },
+ "stout": {
+  "file": "stout",
+  "by": "Ladabohac",
+  "lic": "CC0",
+  "licurl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "title": "17° One Love ze Sibeeria v Pivní Ambasádě",
+  "page": "https://commons.wikimedia.org/wiki/File:17%C2%B0_One_Love_ze_Sibeeria_v_Pivn%C3%AD_Ambas%C3%A1d%C4%9B.jpg",
+  "like": "Photo shows a glass of dark beer"
+ },
+ "fried-rice": {
+  "file": "fried-rice",
+  "by": "Deepak Official Id",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "title": "Chicken Fried rice",
+  "page": "https://commons.wikimedia.org/wiki/File:Chicken_Fried_rice.jpg"
+ },
+ "big-wackin-burger": {
+  "file": "big-burger",
+  "by": "All About Burger",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "title": "All About Burger's cheese burger",
+  "page": "https://commons.wikimedia.org/wiki/File:All_About_Burger%27s_cheese_burger.jpg",
+  "like": "Photo shows a similar burger"
+ },
+ "crispy-chicken-burger": {
+  "file": "chicken-burger",
+  "by": "Cali2025",
+  "lic": "CC0",
+  "licurl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "title": "Juicy Chicken Sandwich",
+  "page": "https://commons.wikimedia.org/wiki/File:Juicy_Chicken_Sandwich.jpg",
+  "like": "Photo shows fried chicken in sliced bread"
+ },
+ "spicy-chicken-burger": {
+  "file": "chicken-burger",
+  "by": "Cali2025",
+  "lic": "CC0",
+  "licurl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "title": "Juicy Chicken Sandwich",
+  "page": "https://commons.wikimedia.org/wiki/File:Juicy_Chicken_Sandwich.jpg",
+  "like": "Photo shows fried chicken in sliced bread"
+ },
  "sausage-rolls": {
   "file": "sausageroll"
  },
