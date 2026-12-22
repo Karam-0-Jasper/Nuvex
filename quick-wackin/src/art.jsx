@@ -1,11 +1,5 @@
 // Drawn food, in the logo's style: fat outline, flat colour, one shine.
-// To swap in a real photo of a dish: put it in public/food/ and add its id to PHOTOS.
-export const PHOTOS = {
-  "sausage-rolls": "/food/sausageroll.webp",
-  "meat-pie": "/food/pie.webp",
-  cornbread: "/food/cornbread.webp",
-};
-
+// Shown for any dish that has no photo in src/photos.js.
 const POTS = {
   "torborgee": { sauce: "#b8741a", deep: "#8a4f0c", bits: "#6b3a10", kind: "chunks" },
   "palm-butter": { sauce: "#d9541a", deep: "#a83408", bits: "#7d3216", kind: "chunks" },
@@ -39,6 +33,7 @@ function Bit({ kind, p, c }) {
   return <g transform={t}><rect x="-11" y="-8" width="22" height="16" rx="6" fill={c} /><path d="M-7-4H4" stroke="#fff" strokeOpacity=".28" strokeWidth="3" strokeLinecap="round" /></g>;
 }
 
+export const hasPot = (id) => id in POTS;
 export function Pot({ id }) {
   const p = POTS[id];
   if (!p) return null;

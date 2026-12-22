@@ -7,8 +7,8 @@ import "@fontsource/poppins/latin-600.css";
 import "./styles.css";
 import App from "./App.jsx";
 
-// Customers never download the kitchen screen or its login library.
-const Kitchen = lazy(() => import("./Kitchen.jsx"));
+// Customers never download the staff pages or their login library.
+const Staff = lazy(() => import("./staff/Staff.jsx"));
 
 function Root() {
   const [hash, setHash] = useState(location.hash);
@@ -17,8 +17,8 @@ function Root() {
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
-  return hash === "#kitchen"
-    ? <Suspense fallback={<p className="loading">Opening the kitchen…</p>}><Kitchen /></Suspense>
+  return hash === "#staff" || hash === "#kitchen"
+    ? <Suspense fallback={<p className="loading">Opening the staff pages…</p>}><Staff /></Suspense>
     : <App />;
 }
 
