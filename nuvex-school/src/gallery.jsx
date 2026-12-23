@@ -123,6 +123,26 @@ export function Thumb({ school, type, yearName, design }) {
   );
 }
 
+/** The paper being written right now, drawn at full width and as tall as it really is (a long list can run past one page). */
+export function LivePaper({ school, page, design, paperRef }) {
+  const [w, h] = sizeOf(page.type, design);
+  const ref = useRef(null);
+  const [box, setBox] = useState([0, h]); // [width on screen, real height of the paper]
+  useEffect(() => {
+    const measure = () => setBox([ref.current.clientWidth, paperRef.current.offsetHeight || h]);
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(ref.current); ro.observe(paperRef.current);
+    return () => ro.disconnect();
+  }, [h, paperRef]);
+  return (
+    <span ref={ref} className={"thumb is-live" + (isCard(page.type) ? " is-card" : w > h ? " is-wide" : "")} style={{ height: (box[1] * box[0]) / w }}>
+      <span ref={paperRef} className="thumb-in" style={{ width: w, transform: `scale(${box[0] / w})` }}><DocPage school={school} page={{ ...page, design }} /></span>
+    </span>
+  );
+}
+
 /** The picture of one template; small cards sit on a page-shaped panel so every tile in a row lines up. */
 function Pic({ school, type, yearName, design }) {
   const pic = <Thumb school={school} type={type} yearName={yearName} design={design} />;

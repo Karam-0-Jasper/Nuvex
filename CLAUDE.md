@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **`nuvex-school` rules that are easy to break:**
   - `supabase/schema.sql` is one file that must stay safe to run again on a live database (`if not exists`, `create or replace`, `drop policy if exists`). Change it in place; there are no separate migration files.
   - Numbers a school must trust (student numbers, receipt numbers, document serials and check codes, who recorded a payment) are set by the database, never sent from the phone.
-  - A new printable document = an entry in `DOC_TYPES` plus a template in `src/docs.jsx`.
+  - A new printable document = an entry in `DOC_TYPES` plus a template in `src/docs.jsx`. It also needs its boxes in `src/write.jsx` ("Write it yourself": type on any template with no records). Typed papers never get a number or check code, and an untouched one must not claim anything (blank lines, not zeros).
   - `styles.css` is screens, `papers.css` is print. Screen look: ruled lists, square papers, the school's colour used solid; no gradients, no initials in circles, no boxes inside boxes. App rules must not leak onto papers (papers stay light in dark mode).
   - The offline outbox only covers marks and attendance. Everything else needs a connection.
   - Needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public by design). Never the `service_role` key.

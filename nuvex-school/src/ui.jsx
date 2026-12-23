@@ -31,9 +31,10 @@ export function Sheet({ title, onClose, children, wide }) {
   );
 }
 
-export function Field({ label, hint, children, half }) {
+/** size: "half" or "quarter" of the row (half is short for size="half"). */
+export function Field({ label, hint, children, half, size = half ? "half" : "" }) {
   return (
-    <label className={"field" + (half ? " half" : "")}>
+    <label className={"field" + (size ? " " + size : "")}>
       <span className="field-l">{label}</span>
       {children}
       {hint ? <span className="field-h">{hint}</span> : null}

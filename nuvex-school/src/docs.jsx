@@ -10,6 +10,8 @@ import { Art, Crest } from "./paper-art.jsx";
 
 // Which of the 15 designs (designs.js) the page being drawn uses. Set by DocPage.
 const DesignCtx = createContext(0);
+// True for a paper typed by hand (write.jsx) instead of filled in from the records.
+const WrittenCtx = createContext(false);
 
 export const DOC_TYPES = [
   { id: "report_card", name: "Report card", uniName: "Grade report", who: "student", official: true, help: "Marks for this year, with averages and attendance." },
@@ -56,12 +58,13 @@ function Letterhead({ school }) {
 }
 
 function Foot({ school, issued, signers = [school.head_name ? `${school.head_name}, Head of School` : "Head of School"] }) {
+  const written = useContext(WrittenCtx);
   return (
     <footer className="doc-foot">
       <div className="doc-signs">{signers.map((s) => <span key={s}><i />{s}</span>)}</div>
       {issued ? (
         <p className="doc-verify">Document no. {issued.serial} · Check code <b>{groupCode(issued.code)}</b><br />To confirm this paper is real, open {appUrl("verify")} and type the code.</p>
-      ) : <p className="doc-verify">Printed {longDate(new Date().toLocaleDateString("en-CA"))}</p>}
+      ) : <p className="doc-verify">Printed {longDate(new Date().toLocaleDateString("en-CA"))}{written ? ". Typed in by the school, not taken from its records. No check code." : ""}</p>}
     </footer>
   );
 }
@@ -81,6 +84,8 @@ function Sheet({ school, title, issued, signers, children, landscape }) {
 
 const Facts = ({ rows }) => <dl className="doc-facts">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 const he = (st) => (st.gender === "f" ? ["she", "her", "her"] : st.gender === "m" ? ["he", "his", "him"] : ["they", "their", "them"]);
+/** A letter reworded by hand (extra.words) replaces the standard wording. */
+const Words = ({ text, children }) => (text == null ? children : text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>));
 const todayLong = () => longDate(new Date().toLocaleDateString("en-CA"));
 
 function Marks({ rows, kind, pass }) {
@@ -108,18 +113,18 @@ const TEMPLATES = {
       <Sheet school={school} title={uni ? "Grade Report" : "Report Card"} issued={issued} signers={[uni ? "Registrar" : "Class Sponsor", school.head_name ? `${school.head_name}, Head of School` : "Head of School", uni ? "Student" : "Parent or Guardian"]}>
         <Facts rows={[["Student", st.name], ["Number", st.student_no], [uni ? "Programme" : "Class", cls?.name], ["School year", cls?.year], ["Gender", GENDER[st.gender]], ["Date of birth", longDate(st.dob)]]} />
         {g?.rows.length ? <Marks rows={g.rows} kind={school.kind} pass={school.pass_mark} /> : <p>No marks have been entered yet.</p>}
-        <Facts rows={[[uni ? "Total average" : "Year average so far", overall], uni && ["GPA", g?.gpa != null ? g.gpa.toFixed(2) : null], ["Days present", d.att.p + d.att.l], ["Days absent", d.att.a], ["Times late", d.att.l]].filter(Boolean).map(([k, v]) => [k, v == null ? "" : String(v)])} />
+        <Facts rows={[[uni ? "Total average" : "Year average so far", overall], uni && ["GPA", g?.gpa != null ? g.gpa.toFixed(2) : null], ...(d.att ? [["Days present", d.att.p + d.att.l], ["Days absent", d.att.a], ["Times late", d.att.l]] : [])].filter(Boolean).map(([k, v]) => [k, v == null ? "" : String(v)])} />
         <p className="doc-small">Pass mark: {school.pass_mark}. {uni ? "Total = coursework 30% + midterm 30% + final exam 40%. A 90+, B 80+, C 70+, D 60+, F below 60." : "A semester average is the three marking periods and the semester exam, divided by four. Marks below the pass mark are underlined."}</p>
         <div className="doc-lines"><span>Remarks</span><i /><i /></div>
       </Sheet>
     );
   },
-  transcript({ school, st, d, issued }) {
+  transcript({ school, st, d, issued, written }) {
     const uni = school.kind === "university";
     const all = d.groups.flatMap((g) => g.rows.map((r) => ({ mark: r.avg.year, credits: r.subject.credits })));
     return (
       <Sheet school={school} title="Official Transcript" issued={issued} signers={["Registrar", school.head_name ? `${school.head_name}, Head of School` : "Head of School"]}>
-        <Facts rows={[["Student", st.name], ["Number", st.student_no], ["Gender", GENDER[st.gender]], ["Date of birth", longDate(st.dob)], ["Admitted", longDate(st.admitted_on)], ["Status", st.status]]} />
+        <Facts rows={[["Student", st.name], ["Number", st.student_no], ["Gender", GENDER[st.gender]], ["Date of birth", longDate(st.dob)], ["Admitted", longDate(st.admitted_on)], ["Status", written ? "" : st.status]]} />
         {d.groups.length ? d.groups.slice().reverse().map((g) => (
           <section key={g.classId} className="doc-sec">
             <h2>{g.name} · {g.year}{uni && g.gpa != null ? ` · GPA ${g.gpa.toFixed(2)}` : ""}</h2>
@@ -128,7 +133,7 @@ const TEMPLATES = {
           </section>
         )) : <p>No marks on record.</p>}
         {uni && gpa(all) != null ? <p><b>Cumulative GPA: {gpa(all).toFixed(2)}</b></p> : null}
-        <p className="doc-small">This transcript is official only with the school's stamp and signature. Its check code can be confirmed online.</p>
+        <p className="doc-small">This transcript is official only with the school's stamp and signature.{written ? "" : " Its check code can be confirmed online."}</p>
       </Sheet>
     );
   },
@@ -150,35 +155,35 @@ const TEMPLATES = {
       </article>
     );
   },
-  enrollment({ school, st, cls, issued }) {
+  enrollment({ school, st, cls, issued, extra }) {
     const [, his] = he(st);
     return (
       <Sheet school={school} title="Certificate of Enrollment" issued={issued}>
-        <p className="doc-date">{todayLong()}</p><p>To whom it may concern,</p>
+        <p className="doc-date">{todayLong()}</p><Words text={extra.words}><p>To whom it may concern,</p>
         <p>This is to certify that <b>{st.name}</b> (student number {st.student_no}){st.dob ? `, born ${longDate(st.dob)},` : ""} is a registered student of <b>{school.name}</b>{cls ? <>, enrolled in <b>{cls.name}</b> for the {cls.year} school year</> : null}.</p>
-        <p>This certificate is issued at {his} request for whatever lawful purpose it may serve.</p>
+        <p>This certificate is issued at {his} request for whatever lawful purpose it may serve.</p></Words>
       </Sheet>
     );
   },
-  admission({ school, st, cls, issued }) {
+  admission({ school, st, cls, issued, extra }) {
     return (
       <Sheet school={school} title="Letter of Admission" issued={issued}>
-        <p className="doc-date">{todayLong()}</p><p>Dear {st.name},</p>
+        <p className="doc-date">{todayLong()}</p><Words text={extra.words}><p>Dear {st.name},</p>
         <p>Congratulations. We are pleased to tell you that you have been admitted to <b>{school.name}</b>{cls ? <> in <b>{cls.name}</b> for the {cls.year} school year</> : null}.</p>
         <p>Your student number is <b>{st.student_no}</b>. Please keep it safe: you will use it for fees, report cards and the student portal.</p>
         <p>Please bring this letter with you when you come to register{st.guardian ? `, together with your parent or guardian, ${st.guardian}` : ""}.</p>
-        <p>We look forward to welcoming you.</p>
+        <p>We look forward to welcoming you.</p></Words>
       </Sheet>
     );
   },
-  transfer({ school, st, cls, issued }) {
+  transfer({ school, st, cls, issued, extra }) {
     const [, his, him] = he(st);
     return (
       <Sheet school={school} title="Transfer Letter" issued={issued}>
-        <p className="doc-date">{todayLong()}</p><p>To whom it may concern,</p>
+        <p className="doc-date">{todayLong()}</p><Words text={extra.words}><p>To whom it may concern,</p>
         <p>This is to certify that <b>{st.name}</b> (student number {st.student_no}) was a student of <b>{school.name}</b> from {longDate(st.admitted_on)}{cls ? <>, last enrolled in <b>{cls.name}</b> ({cls.year})</> : null}.</p>
         <p>The student is leaving at {his} own request and is free to continue {his} studies at another school. The academic record is attached or available from our office on request.</p>
-        <p>We wish {him} every success.</p>
+        <p>We wish {him} every success.</p></Words>
       </Sheet>
     );
   },
@@ -186,10 +191,10 @@ const TEMPLATES = {
     const first = st.name.trim().split(/\s+/)[0];
     return (
       <Sheet school={school} title="Testimonial" issued={issued}>
-        <p className="doc-date">{todayLong()}</p><p>To whom it may concern,</p>
+        <p className="doc-date">{todayLong()}</p><Words text={extra.words}><p>To whom it may concern,</p>
         <p>I am glad to write on behalf of <b>{st.name}</b> (student number {st.student_no}), who {st.status === "active" ? "is" : "was"} a student of <b>{school.name}</b>{cls ? <> in {cls.name}</> : null} since {longDate(st.admitted_on)}.</p>
         <p>During this time, {first} {extra.remark || "has shown good character, respect for others and seriousness about school work"}.</p>
-        <p>I recommend {he(st)[2]} without reservation.</p>
+        <p>I recommend {he(st)[2]} without reservation.</p></Words>
       </Sheet>
     );
   },
@@ -218,7 +223,7 @@ const TEMPLATES = {
         <table className="doc-t money"><thead><tr><th>Payments</th><th>Amount</th></tr></thead>
           <tbody>{d.sum.paid.map((p) => <tr key={p.id}><th>{longDate(p.paid_on)} · receipt {p.receipt_no} · {p.method}</th><td>{money(p.amount, cur)}</td></tr>)}
             <tr className="is-total"><th>Total paid</th><td>{money(d.sum.paidSum, cur)}</td></tr></tbody></table>
-        <p className="doc-big">{d.sum.balance > 0 ? "Balance still owed" : d.sum.balance < 0 ? "Paid ahead" : "Fully paid"}: <b>{money(Math.abs(d.sum.balance), cur)}</b></p>
+        <p className="doc-big">{d.sum.balance > 0 || typeof d.sum.balance === "string" ? "Balance still owed" : d.sum.balance < 0 ? "Paid ahead" : "Fully paid"}: <b>{money(typeof d.sum.balance === "string" ? d.sum.balance : Math.abs(d.sum.balance), cur)}</b></p>
       </Sheet>
     );
   },
@@ -235,7 +240,7 @@ const TEMPLATES = {
   class_list({ school, cls, d }) {
     return (
       <Sheet school={school} title={`Class List: ${cls.name}`} signers={[]}>
-        <p className="doc-small">{cls.year} · {d.students.length} students · Printed {todayLong()}</p>
+        <p className="doc-small">{cls.year} · {d.blank ? "" : `${d.students.length} students · `}Printed {todayLong()}</p>
         <table className="doc-t sign"><thead><tr><th>#</th><th>Name</th><th>Number</th><th>Sex</th><th /><th /><th /><th /></tr></thead>
           <tbody>{d.students.map((s, i) => <tr key={s.id}><td>{i + 1}</td><th>{s.name}</th><td>{s.student_no}</td><td>{(s.gender || "").toUpperCase()}</td><td /><td /><td /><td /></tr>)}</tbody></table>
       </Sheet>
@@ -273,12 +278,12 @@ const TEMPLATES = {
         <Facts rows={[["Receipt no.", String(d.payment.receipt_no)], ["Date", longDate(d.payment.paid_on)], ["Received from", d.student.name], ["Student number", d.student.student_no], ["Paid by", d.payment.method], ["Reference", d.payment.reference], ["For", d.payment.note || `School fees, ${d.year}`]]} />
         <p className="doc-big">Amount received: <b>{money(d.payment.amount, cur)}</b></p>
         {d.payment.voided ? <p><b>This payment was cancelled{d.payment.void_reason ? `: ${d.payment.void_reason}` : ""}.</b></p> : null}
-        {d.balance != null ? <p>Balance still owed for {d.year} after this payment: <b>{money(Math.max(d.balance, 0), cur)}</b></p> : null}
+        {d.balance != null ? <p>Balance still owed{d.year ? ` for ${d.year}` : ""} after this payment: <b>{money(Math.max(d.balance, 0), cur)}</b></p> : null}
       </Sheet>
     );
   },
   payslip({ school, d }) {
-    const cur = school.currency; const net = Number(d.slip.gross) - Number(d.slip.deductions);
+    const cur = school.currency; const net = d.slip.net ?? Number(d.slip.gross) - Number(d.slip.deductions);
     return (
       <Sheet school={school} title="Payslip" signers={["Bursar", "Received by"]}>
         <Facts rows={[["Name", d.staff.name], ["Position", d.staff.title], ["Department", d.staff.department], ["Employee no.", d.staff.employee_no], ["Pay month", new Date(d.slip.month + "T12:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" })], ["Paid on", longDate(d.slip.paid_on)]]} />
@@ -340,7 +345,7 @@ const TEMPLATES = {
   seating_list({ school, d }) {
     return (
       <Sheet school={school} title={`Seating & Attendance: ${d.room.name}`} signers={["Invigilator", "Registrar"]}>
-        <p className="doc-small">{d.exam.name} · {d.room.list.length} of {d.room.seats} seats used · Students sign each day they sit a paper.</p>
+        <p className="doc-small">{d.exam.name} · {d.blank ? "" : `${d.room.list.length} of ${d.room.seats} seats used · `}Students sign each day they sit a paper.</p>
         <table className="doc-t sign"><thead><tr><th>Seat</th><th>Name</th><th>Number</th><th>Class</th><th>Day 1</th><th>Day 2</th><th>Day 3</th><th>Day 4</th></tr></thead>
           <tbody>{d.room.list.map(({ student, seat, className }) => <tr key={student.id}><td>{seat}</td><th>{student.name}</th><td>{student.student_no}</td><td>{className}</td><td /><td /><td /><td /></tr>)}</tbody></table>
       </Sheet>
@@ -363,10 +368,10 @@ function PaperTable({ papers, small }) {
   );
 }
 
-/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design? } (no design = the school's choice). */
+/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design?, written? } (no design = the school's choice). */
 export function DocPage({ school, page }) {
   const T = TEMPLATES[page.type];
-  return T ? <DesignCtx.Provider value={designFor(school, page.type, page.design)}><T school={school} extra={{}} {...page} /></DesignCtx.Provider> : null;
+  return T ? <DesignCtx.Provider value={designFor(school, page.type, page.design)}><WrittenCtx.Provider value={Boolean(page.written)}><T school={school} extra={{}} {...page} /></WrittenCtx.Provider></DesignCtx.Provider> : null;
 }
 
 /**

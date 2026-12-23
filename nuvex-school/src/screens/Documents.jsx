@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Empty, Field, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { classOptions, feeSummary, useClasses } from "../data.js";
 import { recordByClass } from "./Students.jsx";
 import { StudentPicker } from "../pickers.jsx";
 import { DOC_TYPES, docName, DocPage, PrintJob } from "../docs.jsx";
-import { categoriesFor, DesignPicker, Grid, templatesFor, Thumb } from "../gallery.jsx";
+import { categoriesFor, DesignPicker, Grid, LivePaper, templatesFor, Thumb } from "../gallery.jsx";
+import { useWriting, Writer } from "../write.jsx";
 import { DESIGNS, designFor } from "../designs.js";
 import { go, groupCode, longDate } from "../util.js";
 
@@ -66,14 +67,14 @@ export default function Documents({ args = [] }) {
   if (a && a !== "c" && a !== "issued") {
     const t = list.find((x) => x.id === a);
     return (
-      <Page title={t ? t.name : "Template"} sub={t ? t.help + (t.official ? " Each printed copy gets a check code anyone can confirm." : "") : ""} back={b === "for" ? `student/${studentId}` : "documents"}>
+      <Page title={t ? t.name : "Template"} sub={t ? t.help : ""} back={b === "for" ? `student/${studentId}` : "documents"}>
         {t ? <TemplatePage key={args.join("/")} t={t} start={b == null || b === "for" ? null : Number(b)} studentId={b === "for" ? studentId : null} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
       </Page>
     );
   }
   const tab = a === "issued" ? "issued" : "make";
   return (
-    <Page title="Templates" sub="Tap one, choose who it's for: it fills itself in, ready to print or save as PDF">
+    <Page title="Templates" sub="Tap one to write on it, or let it fill itself in from the school's records. Then print it or save it as PDF">
       <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={(t) => go(t === "issued" ? "documents/issued" : "documents")} />
       {tab === "make" ? <AllTemplates list={list} cat={a === "c" ? b : ""} /> : <Issued />}
     </Page>
@@ -97,13 +98,19 @@ function AllTemplates({ list, cat }) {
   );
 }
 
-/** One template: a big picture of the chosen design, all 15 designs to swipe through, then the form to fill it in. */
+/** One template: write on it yourself, or have it filled in from the school's records. Either way: the paper on top, all
+ *  15 designs to swipe through, then the form. */
 function TemplatePage({ t, start, studentId }) {
   const { school, year, can, reloadSchool } = useSchool();
   const saved = designFor(school, t.id);
   const [design, setDesign] = useState(designFor(school, t.id, start));
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [how, setHow] = useState(studentId ? "records" : "write");
+  const [v, setV, page, clear] = useWriting(t.id, school, year?.name);
+  const paperRef = useRef(null), formRef = useRef(null);
+  const write = how === "write";
+  const startWriting = () => formRef.current?.querySelector("input:not([type=file]), textarea, select")?.focus();
   const name = DESIGNS[design].name;
   const noun = t.name.startsWith("ID") ? t.name : t.name.toLowerCase();
   async function makeDefault() {
@@ -117,9 +124,19 @@ function TemplatePage({ t, start, studentId }) {
   }
   return (
     <>
-      <figure className="maker-sample">
-        <Thumb school={school} type={t.id} yearName={year?.name} design={design} />
-        <figcaption><b>{name}</b>, filled in with made-up details</figcaption>
+      <Tabs tabs={[["write", "Write it yourself"], ["records", "From school records"]]} value={how} onChange={setHow} />
+      <figure className={"maker-sample" + (write ? " is-live" : "")}>
+        {write ? (
+          <>
+            <div className="paper-tap" onClick={startWriting}><LivePaper school={school} page={page} design={design} paperRef={paperRef} /></div>
+            <button type="button" className="btn pri" onClick={startWriting}>Write on this paper</button>
+          </>
+        ) : (
+          <>
+            <Thumb school={school} type={t.id} yearName={year?.name} design={design} />
+            <figcaption><b>{name}</b>, filled in with made-up details</figcaption>
+          </>
+        )}
       </figure>
       <h2 className="sec-h">{DESIGNS.length} designs <span>Swipe sideways, tap to choose</span></h2>
       <DesignPicker school={school} type={t.id} yearName={year?.name} value={design} saved={saved} onChange={(d) => { setDesign(d); setMsg(""); }} />
@@ -127,7 +144,7 @@ function TemplatePage({ t, start, studentId }) {
         <button type="button" className="btn" disabled={saving} onClick={makeDefault}>{saving ? "Saving…" : `Use ${name} for every ${noun}`}</button>
       ) : null}
       {msg ? <p className="note" role="status">{msg}</p> : null}
-      {t.go ? (
+      {write ? <Writer type={t.id} school={school} design={design} v={v} setV={setV} page={page} clear={clear} formRef={formRef} paperRef={paperRef} /> : t.go ? (
         <div className="stack gap-top">
           <p className="note">{`${t.name}s are printed from their own screen, in the school's design (${DESIGNS[saved].name}).`}{design !== saved ? (can("admin") ? ` Tap the button above to switch to ${name}.` : " Only an admin can change it.") : ""}</p>
           <a className="btn pri" href={"#/" + t.go}>Go to {t.go.startsWith("fees") ? "Fees › Payments" : t.go.startsWith("staff") ? "Staff › Payroll" : "Exams"}</a>
