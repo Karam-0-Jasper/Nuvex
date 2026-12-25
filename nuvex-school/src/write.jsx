@@ -198,7 +198,7 @@ function spotsPage(type, v, set, school, page, actions) {
     case "report_card":
       d.groups = page.d.groups.map((g) => ({ ...g, rows: g.rows.map((row, i) => {
         const r = line(["subjects"], i), cells = { credits: r.say("credits", "Credits", { cell: true, kind: "money", ph: "" }) };
-        row.arr.forEach((_, k) => { const m = "m" + (k + 1); cells[k + 1] = r.say(m, `${text(v.subjects[i].name) || w.Subject}, ${uni ? ["coursework", "midterm", "final exam"][k] : ["1st period", "2nd period", "3rd period", "1st exam", "4th period", "5th period", "6th period", "2nd exam"][k]}`, { ...mk, low: low(v.subjects[i][m]) }); });
+        row.arr.forEach((_, k) => { const m = "m" + (k + 1); cells[k + 1] = r.say(m, `${uni ? ["Coursework", "Midterm", "Final exam"][k] : ["1st period", "2nd period", "3rd period", "1st exam", "4th period", "5th period", "6th period", "2nd exam"][k]}, ${text(v.subjects[i].name) || w.Subject}`, { ...mk, low: low(v.subjects[i][m]) }); });
         return { ...row, cells, subject: { ...row.subject, name: r.say("name", w.Subject, cell) } };
       }) }));
       d.more = add(["subjects"], `Add a ${w.subject}`, [uni ? { credits: "3" } : {}]);
@@ -209,8 +209,8 @@ function spotsPage(type, v, set, school, page, actions) {
         const y = page.d.groups.length - 1 - n, r = line(["years"], y); // printed last one first
         return { ...g, name: r.say("cls", w.Class), year: r.say("year", "School year"), more: add(["years", y, "subjects"], `Add a ${w.subject}`, [uni ? { credits: "3" } : {}]), rows: g.rows.map((row, i) => {
           const c = line(["years", y, "subjects"], i), src = v.years[y].subjects[i], about = text(src.name) || w.Subject;
-          return { ...row, subject: { ...row.subject, name: c.say("name", w.Subject, cell) }, cells: uni ? { credits: c.say("credits", "Credits", { cell: true, kind: "money", ph: "" }), year: c.say("m1", about + ", mark", { ...mk, low: low(src.m1) }) }
-            : { s1: c.say("m1", about + ", semester 1", { ...mk, low: low(src.m1) }), s2: c.say("m2", about + ", semester 2", { ...mk, low: low(src.m2) }) } };
+          return { ...row, subject: { ...row.subject, name: c.say("name", w.Subject, cell) }, cells: uni ? { credits: c.say("credits", "Credits", { cell: true, kind: "money", ph: "" }), year: c.say("m1", "Mark, " + about, { ...mk, low: low(src.m1) }) }
+            : { s1: c.say("m1", "Semester 1, " + about, { ...mk, low: low(src.m1) }), s2: c.say("m2", "Semester 2, " + about, { ...mk, low: low(src.m2) }) } };
         }) };
       });
       d.more = add(["years"], "Add another year", [{ subjects: (v.years?.at(-1)?.subjects || []).map((x) => ({ name: x.name, ...(uni ? { credits: x.credits } : {}) })) }]);
