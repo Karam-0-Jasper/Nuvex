@@ -182,7 +182,7 @@ function spotsPage(type, v, set, school, page, actions) {
   const name = top.say("name", "Student's name"), no = top.say("no", "Number"), cls = { ...page.cls, name: top.say("cls", w.Class), year: top.say("year", "School year") };
   const SEX = [["f", "Female"], ["m", "Male"]], sexOf = (x) => SEX.find(([id]) => id === x)?.[1];
   const st = {
-    ...page.st, name, student_no: no, dob: top.date("dob", "Date of birth"), admitted_on: top.date("admitted", type === "transcript" ? "Date admitted" : "Date they joined"),
+    ...page.st, typed: text(v.name), name, student_no: no, dob: top.date("dob", "Date of birth"), admitted_on: top.date("admitted", type === "transcript" ? "Date admitted" : "Date they joined"),
     guardian: top.say("guardian", "Parent or guardian"), guardian_phone: top.say("phone", "Emergency phone", { kind: "tel", ph: "Phone" }),
     sex: top.pick("gender", "Gender", { options: SEX, show: sexOf }), first: text(v.name).split(/\s+/)[0] || SHORT,
     pronoun: (word) => <Pick label="Boy or girl" value={v.gender || "none"} options={SEX} show={() => word} onChange={(x) => put(["gender"], x === "none" ? "" : x)} />,
@@ -279,9 +279,9 @@ const hold = (e) => e.preventDefault(); // tapping a button in the bar must not 
 
 /**
  * The paper itself, ready to type on. The whole page shows first; tapping it comes in close and puts the cursor in the
- * nearest spot. The bar on top says which spot this is and moves to the next one.
+ * nearest spot. The bar on top says which spot this is and moves to the next one. `page` = the chosen { design, color }.
  */
-export function WritePaper({ type, school, page: look, v, set, clear }) {
+export function WritePaper({ type, school, page: look, v, set, clear, children }) {
   const page = { ...pageFrom(type, v, school), ...look };
   const [w, h] = sizeOf(type, look.design);
   const outer = useRef(null), paper = useRef(null), aim = useRef(null);
@@ -383,7 +383,8 @@ export function WritePaper({ type, school, page: look, v, set, clear }) {
         {sure ? <><button type="button" className="btn bad" onClick={() => { clear(); setSure(false); away(); }}>Yes, wipe the paper clean</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></>
           : <button type="button" className="btn" onClick={() => setSure(true)}>Start again</button>}
       </div>
-      <p className="note">Anything you leave empty prints as a blank to fill in with a pen. What you type stays on this phone until you close the app; it is not saved to the school's records.
+      {children}
+      <p className="note gap-top">Anything you leave empty prints as a blank to fill in with a pen. What you type stays on this phone until you close the app; it is not saved to the school's records.
         {type === "receipt" ? <> So this receipt gets no number and is not counted in Fees: to record a payment, use <a href="#/fees/payments">Fees › Payments</a>.</> : official ? " For a paper with a check code that can be confirmed online, use “From school records”." : ""}</p>
       {job ? <PrintJob key={job.id} school={school} pages={[job.page]} /> : null}
     </>

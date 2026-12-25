@@ -10,7 +10,7 @@ import { picksFor, Shelf, templatesFor } from "../gallery.jsx";
 import Find from "./Find.jsx";
 import Noticeboard from "./Noticeboard.jsx";
 
-const num = (n) => n.toLocaleString("en-US");
+const num = (n) => (n ?? 0).toLocaleString("en-US");
 const many = (n, one, more = one + "s") => (n === 1 ? one : more);
 // The folder each job opens most comes first; the rest keep their order.
 const FIRST = { teacher: "classes", bursar: "money", librarian: "library" };

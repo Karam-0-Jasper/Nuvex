@@ -2,14 +2,15 @@
 // A template gets { school, data } and returns one A4 page (or an ID card). The look follows the school's theme.
 import { createContext, isValidElement, useContext, useEffect } from "react";
 import { PrintArea } from "./ui.jsx";
-import { themeParts, themeVars } from "./themes.js";
 import { cellValue, colsFor, gpa } from "./grades.js";
 import { appUrl, DAYS, GENDER, groupCode, longDate as sayDate, money as sayMoney } from "./util.js";
-import { DESIGNS, designFor, loadLetters, uprightCard } from "./designs.js";
+import { colorFor, DESIGNS, designFor, loadLetters, paperColors, uprightCard } from "./designs.js";
 import { Art, Crest } from "./paper-art.jsx";
 
 // Which of the 15 designs (designs.js) the page being drawn uses. Set by DocPage.
 const DesignCtx = createContext(0);
+// The rest of its look: { color, longName }, the colour set and whether the student's name needs smaller letters.
+const LookCtx = createContext({});
 // True for a paper typed by hand (write.jsx) instead of filled in from the records.
 const WrittenCtx = createContext(false);
 
@@ -39,19 +40,17 @@ export const DOC_TYPES = [
 ];
 export const docName = (t, kind) => { const d = DOC_TYPES.find((x) => x.id === t); return d ? (kind === "university" && d.uniName) || d.name : t; };
 
-/** Paper has dark ink on a light page. The colours come from the design, or from the school's look for designs that
- *  keep the school's colour. */
-function paperStyle(school, design = 0) {
-  const light = themeVars(themeParts(school.theme).id % 500); // the light twin of the school's theme
-  const d = DESIGNS[design] || DESIGNS[0];
-  const accent = d.own ? light["--pri"] : d.accent;
-  return {
-    "--doc-accent": accent, "--doc-on": d.own ? light["--on-pri"] : d.on, "--doc-tint": d.own ? light["--tint"] : d.tint,
-    "--doc-second": d.second || accent, "--doc-paper": d.paper || "#fff", fontFamily: d.font || light["--font"],
-  };
+/** Paper has dark ink on a light page. The colours come from the chosen set, the design, or the school's look. */
+function paperStyle(school, design = 0, color = 0) {
+  const c = paperColors(school, design, color);
+  return { "--doc-accent": c.accent, "--doc-on": c.on, "--doc-tint": c.tint, "--doc-second": c.second, "--doc-pop": c.pop, "--doc-paper": c.paper, fontFamily: (DESIGNS[design] || DESIGNS[0]).font };
 }
-/** The attributes every paper's outer box gets: its design and that design's colours and letters. */
-const paperAttrs = (school, design) => ({ "data-design": design, style: paperStyle(school, design) });
+/** The attributes every paper's outer box gets: its design, that design's colours and letters, and marks for long names
+ *  (papers.css sets those in smaller letters). Called while a paper is being drawn, so it can read its look. */
+function paperAttrs(school, design) {
+  const { color = 0, longName } = useContext(LookCtx);
+  return { "data-design": design, "data-color": color, "data-long-school": school.name.length > 30 ? "" : undefined, "data-long-name": longName ? "" : undefined, style: paperStyle(school, design, color) };
+}
 
 function Letterhead({ school }) {
   return (
@@ -391,10 +390,13 @@ function PaperTable({ papers, small }) {
   );
 }
 
-/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design?, written? } (no design = the school's choice). */
+/** One document page. `page` = { type, st?, cls?, d?, issued?, extra?, design?, color?, written? } (no design or
+ *  colour = the school's choice). */
 export function DocPage({ school, page }) {
   const T = TEMPLATES[page.type];
-  return T ? <DesignCtx.Provider value={designFor(school, page.type, page.design)}><WrittenCtx.Provider value={Boolean(page.written)}><T school={school} extra={{}} {...page} /></WrittenCtx.Provider></DesignCtx.Provider> : null;
+  if (!T) return null;
+  const look = { color: colorFor(school, page.type, page.color), longName: (page.st?.typed ?? page.st?.name ?? "").length > 22 };
+  return <DesignCtx.Provider value={designFor(school, page.type, page.design)}><LookCtx.Provider value={look}><WrittenCtx.Provider value={Boolean(page.written)}><T school={school} extra={{}} {...page} /></WrittenCtx.Provider></LookCtx.Provider></DesignCtx.Provider>;
 }
 
 /**

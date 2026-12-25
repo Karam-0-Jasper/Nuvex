@@ -321,11 +321,10 @@ span.files-h { cursor: default; }
 .tcard:active .thumb { opacity: 0.8; }
 .tframe { display: grid; place-items: center; aspect-ratio: 794 / 1123; padding: 8px; background: var(--tint); }
 .desk .tframe { background: rgb(255 255 255 / 0.1); }
-.shelf, .dpick, .cats { list-style: none; margin: 0; padding: 2px var(--pad) 4px; display: grid; grid-auto-flow: column; gap: 14px; overflow-x: auto; scrollbar-width: none; align-items: start; scroll-padding: 0 var(--pad); }
-.shelf::-webkit-scrollbar, .dpick::-webkit-scrollbar, .cats::-webkit-scrollbar { display: none; }
+.shelf, .dpick, .cpick { list-style: none; margin: 0; padding: 2px var(--pad) 4px; display: grid; grid-auto-flow: column; gap: 14px; overflow-x: auto; scrollbar-width: none; align-items: start; scroll-padding: 0 var(--pad); }
+.shelf::-webkit-scrollbar, .dpick::-webkit-scrollbar, .cpick::-webkit-scrollbar { display: none; }
 .shelf { grid-auto-columns: min(43%, 190px); scroll-snap-type: x mandatory; }
 .shelf li { scroll-snap-align: start; }
-.shelf.is-small { grid-auto-columns: min(29%, 128px); }
 .tgrid { list-style: none; margin: 0; padding: 0 var(--pad); display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 24px 16px; align-items: start; }
 .page .tgrid { padding: 0; }
 .gal-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); }
@@ -334,11 +333,6 @@ span.files-h { cursor: default; }
 .gal-chips .chip.is-on { color: var(--bg); }
 
 /* Categories: folders in the flat colours of duplicate-book paper, with the first sheet sticking out of the top. */
-.cats { grid-auto-columns: 124px; gap: 12px; }
-.cat { display: block; color: #161616; text-decoration: none; }
-.cat-peek { display: block; height: 62px; margin: 0 12px; overflow: hidden; }
-.cat-peek .thumb { box-shadow: inset 0 0 0 1px #0002; outline: 1px solid var(--line); }
-.cat b { position: relative; display: flex; align-items: flex-end; height: 56px; padding: 8px 10px; background: var(--cat); font-weight: 700; line-height: 1.1; }
 
 .dpick { margin-inline: calc(-1 * var(--pad)); grid-auto-columns: 104px; gap: 12px; padding-block: 6px 8px; }
 .dpick-b { display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; text-align: left; }
@@ -347,6 +341,15 @@ span.files-h { cursor: default; }
 .dpick-b.is-on > :first-child { outline: 3px solid var(--pri); outline-offset: 2px; }
 .dpick-b.is-on b { font-weight: 700; }
 .dpick-b .tframe { padding: 6px; }
+/* Colour swatches: a square of the paper with its three inks laid across it. */
+.cpick { margin-inline: calc(-1 * var(--pad)); grid-auto-columns: 72px; gap: 12px; padding-block: 6px 8px; }
+.cpick-b { display: grid; gap: 5px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+.cpick-s { display: grid; grid-template: 1fr 14px / 1fr 1fr; height: 48px; padding: 5px; gap: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, #161616 35%, transparent), 0 0 0 1px var(--line); }
+.cpick-s i:first-child { grid-column: 1 / -1; }
+.cpick-b b { font-size: 0.8rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+.cpick-b small { font-size: 0.75rem; color: var(--mute); line-height: 1.2; }
+.cpick-b.is-on .cpick-s { outline: 3px solid var(--pri); outline-offset: 2px; }
+.cpick-b.is-on b { font-weight: 700; }
 .maker-sample { margin: 0 calc(-1 * var(--pad)); padding: 22px var(--pad) 14px; display: grid; gap: 14px; justify-items: center; background: var(--desk); color: #fff; text-align: center; font-size: 0.93rem; }
 .maker-sample .thumb { max-width: 250px; box-shadow: 0 2px 4px rgb(0 0 0 / 0.4); }
 .maker-sample .thumb.is-wide { max-width: 330px; }
