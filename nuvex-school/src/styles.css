@@ -250,6 +250,15 @@ label.photo { cursor: pointer; }
 .dpick-b.is-on > :first-child { outline: 3px solid var(--pri); outline-offset: 2px; }
 .dpick-b.is-on b { font-weight: 700; }
 .dpick-b .tframe { padding: 6px; }
+/* Colour swatches: a square of the paper with its three inks laid across it. */
+.cpick { list-style: none; margin: 0; padding: 4px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 14px 10px; }
+.cpick-b { display: grid; gap: 5px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+.cpick-s { display: grid; grid-template: 1fr 14px / 1fr 1fr; height: 48px; padding: 5px; gap: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, #161616 35%, transparent), 0 0 0 1px var(--line); }
+.cpick-s i:first-child { grid-column: 1 / -1; }
+.cpick-b b { font-size: 0.8rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+.cpick-b small { font-size: 0.75rem; color: var(--mute); line-height: 1.2; }
+.cpick-b.is-on .cpick-s { outline: 3px solid var(--pri); outline-offset: 2px; }
+.cpick-b.is-on b { font-weight: 700; }
 .maker-sample { margin: 0 calc(-1 * var(--pad)); padding: 22px var(--pad) 14px; display: grid; gap: 14px; justify-items: center; background: var(--desk); color: #fff; text-align: center; font-size: 0.93rem; }
 .maker-sample .thumb { max-width: 250px; box-shadow: 0 2px 4px rgb(0 0 0 / 0.4); }
 .maker-sample .thumb.is-wide { max-width: 330px; }

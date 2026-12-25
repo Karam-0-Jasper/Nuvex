@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOC_TYPES, DocPage, docName } from "./docs.jsx";
 import { averages, gpa } from "./grades.js";
-import { DESIGNS, designFor, uprightCard } from "./designs.js";
+import { colorFor, COLORS, DESIGNS, designFor, paperColors, uprightCard } from "./designs.js";
 
 // What each template is, where tapping it goes, and who may use it.
 // "make" templates open the template maker; the others are printed from the screen where their data lives.
@@ -47,6 +47,20 @@ export function templatesFor(school, role) {
 export function picksFor(list, role) {
   const order = PICKS[role] || PICKS.teacher;
   return order.map((id) => list.find((t) => t.id === id)).filter(Boolean);
+}
+
+// The look each template is pictured in while browsing, until the school saves its own: [design, colour]. Different for
+// every template, so the shelf shows what is possible, and chosen to suit the paper.
+const SHOW = {
+  report_card: [12, 0], transcript: [5, 4], id_card: [9, 0], enrollment: [2, 3], admission: [13, 0], transfer: [10, 0],
+  testimonial: [1, 7], completion: [8, 0], fee_statement: [14, 1], clearance: [6, 4], class_list: [7, 0], timetable: [3, 11],
+  notice: [11, 0], receipt: [4, 0], payslip: [5, 12], exam_card: [11, 1], exam_timetable: [3, 2], seating_list: [7, 9],
+};
+/** What to picture a template in: the school's saved design and colour if it has any, else one from `show`. */
+function lookFor(school, type, show = SHOW[type]) {
+  const own = school?.doc_designs || {};
+  if (!show || own[type] != null || own[type + "_color"] != null) return { design: designFor(school, type), color: colorFor(school, type), saved: true };
+  return { design: show[0], color: show[1] };
 }
 
 // Papers shown on the sign-in page, before there is a real school to draw them for.
@@ -98,8 +112,8 @@ const isCard = (type) => type === "id_card" || type === "exam_card";
  * A picture of a template filled in with sample details, as wide as the space it is given. It is drawn only once it
  * comes near the screen, so a page full of templates stays quick on a cheap phone.
  */
-export function Thumb({ school, type, yearName, design }) {
-  const d = designFor(school, type, design);
+export function Thumb({ school, type, yearName, design, color }) {
+  const d = designFor(school, type, design), c = colorFor(school, type, color);
   const [w, h] = sizeOf(type, d);
   const ref = useRef(null);
   const [box, setBox] = useState(0); // measured width in pixels; 0 = not drawn yet
@@ -118,13 +132,13 @@ export function Thumb({ school, type, yearName, design }) {
   const page = useMemo(() => (shown ? sample(type, school, yearName) : null), [shown, type, school, yearName]);
   return (
     <span ref={ref} className={"thumb" + (isCard(type) ? " is-card" : w > h ? " is-wide" : "")} style={{ aspectRatio: `${w} / ${h}` }} aria-hidden="true">
-      {page ? <span className="thumb-in" style={{ width: w, height: h, transform: `scale(${box / w})` }}><DocPage school={school} page={{ type, ...page, design: d }} /></span> : null}
+      {page ? <span className="thumb-in" style={{ width: w, height: h, transform: `scale(${box / w})` }}><DocPage school={school} page={{ type, ...page, design: d, color: c }} /></span> : null}
     </span>
   );
 }
 
 /** The paper being written right now, drawn at full width and as tall as it really is (a long list can run past one page). */
-export function LivePaper({ school, page, design, paperRef }) {
+export function LivePaper({ school, page, design, color, paperRef }) {
   const [w, h] = sizeOf(page.type, design);
   const ref = useRef(null);
   const [box, setBox] = useState([0, h]); // [width on screen, real height of the paper]
@@ -138,32 +152,35 @@ export function LivePaper({ school, page, design, paperRef }) {
   }, [h, paperRef]);
   return (
     <span ref={ref} className={"thumb is-live" + (isCard(page.type) ? " is-card" : w > h ? " is-wide" : "")} style={{ height: (box[1] * box[0]) / w }}>
-      <span ref={paperRef} className="thumb-in" style={{ width: w, transform: `scale(${box[0] / w})` }}><DocPage school={school} page={{ ...page, design }} /></span>
+      <span ref={paperRef} className="thumb-in" style={{ width: w, transform: `scale(${box[0] / w})` }}><DocPage school={school} page={{ ...page, design, color: color ?? page.color }} /></span>
     </span>
   );
 }
 
 /** The picture of one template; small cards sit on a page-shaped panel so every tile in a row lines up. */
-function Pic({ school, type, yearName, design }) {
-  const pic = <Thumb school={school} type={type} yearName={yearName} design={design} />;
+function Pic({ school, type, yearName, design, color }) {
+  const pic = <Thumb school={school} type={type} yearName={yearName} design={design} color={color} />;
   return isCard(type) ? <span className="tframe">{pic}</span> : pic;
 }
 
-/** A tappable template: the picture, then its name. */
-export function Card({ school, t, yearName, design }) {
+/** A tappable template: the picture, then its name. Tapping it opens the template in the design and colour pictured. */
+export function Card({ school, t, yearName, design, color }) {
+  const look = design == null ? lookFor(school, t.id) : { design, color: colorFor(school, t.id, color) };
   return (
-    <a className="tcard" href={t.href}>
-      <Pic school={school} type={t.id} yearName={yearName} design={design} />
+    <a className="tcard" href={look.saved ? t.href : `#/documents/${t.id}/${look.design}/${look.color}`}>
+      <Pic school={school} type={t.id} yearName={yearName} design={look.design} color={look.color} />
       <b>{t.name}</b>
     </a>
   );
 }
 
+// Colours for the designs that would otherwise all come out in the school's one colour, side by side on a shelf.
+const SHELF_COLORS = { 2: 9, 3: 4, 5: 11, 6: 6, 14: 3 };
 /** All 15 designs of one template as a side-scrolling row of links (Home). */
 export function DesignShelf({ school, t, yearName }) {
   return (
     <ul className="shelf is-small" role="list" aria-label={`${t.name} designs`}>
-      {DESIGNS.map((d) => <li key={d.id}><Card school={school} t={{ ...t, name: d.name, href: `#/documents/${t.id}/${d.id}` }} yearName={yearName} design={d.id} /></li>)}
+      {DESIGNS.map((d) => <li key={d.id}><Card school={school} t={{ ...t, name: d.name }} yearName={yearName} design={d.id} color={school.doc_designs?.[t.id + "_color"] ?? SHELF_COLORS[d.id] ?? 0} /></li>)}
     </ul>
   );
 }
@@ -172,18 +189,42 @@ export function DesignShelf({ school, t, yearName }) {
  * Choose one of the 15 designs: a grid of pictures, the chosen one ringed. `saved` is the school's design for this
  * kind of paper, marked so people know which one everyone gets by default.
  */
-export function DesignPicker({ school, type, yearName, value, saved, onChange }) {
+export function DesignPicker({ school, type, yearName, value, saved, color, onChange }) {
   return (
     <ul className="dpick" role="list" aria-label="Designs">
       {DESIGNS.map((d) => (
         <li key={d.id}>
           <button type="button" className={"dpick-b" + (value === d.id ? " is-on" : "")} aria-pressed={value === d.id} onClick={() => onChange(d.id)}>
-            <Pic school={school} type={type} yearName={yearName} design={d.id} />
+            <Pic school={school} type={type} yearName={yearName} design={d.id} color={color} />
             <b>{d.name}</b>
             {saved === d.id ? <small>School's design</small> : null}
           </button>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/**
+ * Choose one of the 15 colours for a design. Each swatch shows the paper with its title colour, bright colour and second
+ * ink. `value` = the colour chosen now, `saved` = the school's colour for this kind of paper.
+ */
+export function ColorPicker({ school, type, design, value, saved, onChange }) {
+  const d = designFor(school, type, design), now = colorFor(school, type, value);
+  return (
+    <ul className="cpick" role="list" aria-label="Colours">
+      {COLORS.map((x) => {
+        const c = paperColors(school, d, x.id);
+        return (
+          <li key={x.id}>
+            <button type="button" className={"cpick-b" + (now === x.id ? " is-on" : "")} aria-pressed={now === x.id} onClick={() => onChange(x.id)}>
+              <span className="cpick-s" style={{ background: c.paper }} aria-hidden="true"><i style={{ background: c.accent }} /><i style={{ background: c.pop }} /><i style={{ background: c.second }} /></span>
+              <b>{x.name}</b>
+              {saved === x.id ? <small>School's colour</small> : null}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -211,14 +252,14 @@ export function categoriesFor(list) {
   return CATEGORIES.map((c) => ({ ...c, items: c.ids.filter((id) => list.some((t) => t.id === id)) })).filter((c) => c.items.length);
 }
 
-const PEEK = [14, 13, 8, 12, 7, 3, 11]; // a different design on each category, to show the variety
+const PEEK = [[8, 0], [13, 0], [2, 9], [12, 0], [11, 3], [3, 11], [6, 6]]; // a different look on each category, to show the variety
 /** Categories as coloured folders, each with the top of one of its papers sticking out. */
 export function CategoryRow({ school, list, yearName }) {
   return (
     <ul className="cats" role="list" aria-label="Template categories">
-      {categoriesFor(list).map((c, i) => (
+      {categoriesFor(list).map((c, i) => ({ ...c, look: lookFor(school, c.items[0], PEEK[i % PEEK.length]) })).map((c) => (
         <li key={c.id}><a className="cat" href={"#/documents/c/" + c.id} style={{ "--cat": c.color }}>
-          <span className="cat-peek"><Thumb school={school} type={c.items[0]} yearName={yearName} design={PEEK[i % PEEK.length]} /></span>
+          <span className="cat-peek"><Thumb school={school} type={c.items[0]} yearName={yearName} design={c.look.design} color={c.look.color} /></span>
           <b>{c.name}</b>
         </a></li>
       ))}

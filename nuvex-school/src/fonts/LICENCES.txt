@@ -9,3 +9,5 @@ courier-*.woff2    Courier Prime      Copyright 2015 The Courier Prime Project A
 anton.woff2        Anton              Copyright 2020 The Anton Project Authors
 barlow-600.woff2   Barlow Condensed   Copyright 2017 The Barlow Project Authors
 zilla-*.woff2      Zilla Slab         Copyright 2017, The Mozilla Foundation
+hand.woff2         Patrick Hand       Copyright (c) 2010-2012 Patrick Wagesreiter
+sign.woff2         Shrikhand          Copyright (c) 2015 Jonny Pinhorn

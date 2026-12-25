@@ -10,3 +10,5 @@
 @font-face { font-family: "NS Condensed"; src: url("./fonts/barlow-600.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
 @font-face { font-family: "NS Slab"; src: url("./fonts/zilla-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "NS Slab"; src: url("./fonts/zilla-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "NS Hand"; src: url("./fonts/hand.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "NS Sign"; src: url("./fonts/sign.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
