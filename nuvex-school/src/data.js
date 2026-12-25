@@ -21,6 +21,31 @@ export function useSubjects(classId) {
     () => run(from("subjects").select("*").eq("school_id", school.id).eq("class_id", classId).order("position").order("name")));
 }
 
+/** Every row of a query, however many: the database hands out at most 1,000 at a time. build() makes a fresh, ordered query. */
+export async function allRows(build, step = 1000) {
+  const out = [];
+  for (;;) {
+    const rows = await run(build().range(out.length, out.length + step - 1));
+    out.push(...rows);
+    if (rows.length < step) return out;
+  }
+}
+/** Active students per class: { <class id>: number, none: number without a class, total }. */
+export function useClassCounts() {
+  const { school } = useSchool();
+  return useLoad(`${school.id}:students:counts`, async () => {
+    const rows = await allRows(() => from("students").select("class_id").eq("school_id", school.id).eq("status", "active").order("id"));
+    const n = { none: 0, total: rows.length };
+    for (const r of rows) { const k = r.class_id || "none"; n[k] = (n[k] || 0) + 1; }
+    return n;
+  });
+}
+/** Narrow a query to rows where every typed word is somewhere in one of these columns ("kollie martha" finds Martha Kollie). */
+export function matchWords(query, text, cols) {
+  for (const word of text.replace(/[*%"\\]/g, " ").split(/\s+/).filter(Boolean)) query = query.or(cols.map((c) => `${c}.ilike."*${word}*"`).join(","));
+  return query;
+}
+
 /** Classes of the current year first, labelled with their year when it isn't the current one. */
 export function classOptions(classes, years, year) {
   const yn = Object.fromEntries((years || []).map((y) => [y.id, y.name]));

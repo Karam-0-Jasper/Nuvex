@@ -159,7 +159,7 @@ const NAV = [
 ];
 
 function Shell({ r }) {
-  const { school, w, can, dark, toggleMode } = useSchool();
+  const { school, w, can, year, dark, toggleMode } = useSchool();
   const out = useOutbox();
   const top = r[0] || "";
   const section = { student: "students", class: "classes" }[top] || (NAV.some((n) => n[0] === top) ? top : "more");
@@ -167,7 +167,7 @@ function Shell({ r }) {
 
   let screen;
   if (top === "") screen = <Home />;
-  else if (top === "students") screen = <Students />;
+  else if (top === "students") screen = <Students open={r[1]} />;
   else if (top === "student") screen = <StudentPage id={r[1]} tab={r[2]} />;
   else if (top === "classes") screen = <Classes />;
   else if (top === "class") screen = <ClassPage id={r[1]} tab={r[2]} />;
@@ -187,10 +187,11 @@ function Shell({ r }) {
 
   return (
     <div className="shell">
-      <header className="top">
-        <a className="brand" href="#/">
-          {school.logo ? <img src={school.logo} alt="" /> : null}
-          <span className="brand-n">{school.name}</span>
+      <header className={"top" + (top === "" ? " is-cover" : "")}>
+        <a className="brand" href="#/" aria-label={`${school.name}, home`}>
+          {school.logo && top !== "" ? <img src={school.logo} alt="" /> : null}
+          {/* Home shows the name large just below, so its bar names the year instead. */}
+          <span className="brand-n">{top === "" && year ? `School year ${year.name}` : school.name}</span>
         </a>
         <button type="button" className="mode-btn" onClick={toggleMode} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

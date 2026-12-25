@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { enqueue, from, refresh, rpc, run, useLoad, useOutbox } from "../db.js";
 import { Empty, Field, Form, Page, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
-import { classOptions, useClasses, useClassStudents, useMembers, useSubjects } from "../data.js";
+import { classOptions, feeSummary, useClassCounts, useClasses, useClassStudents, useMembers, useSubjects } from "../data.js";
+import { templatesFor } from "../gallery.jsx";
+import { BulkAdd } from "./Students.jsx";
 import { cellValue, colsFor, parseScore, scoreMap, SUGGESTED } from "../grades.js";
-import { DAYS, downloadCsv, go, longDate, today } from "../util.js";
+import { DAYS, downloadCsv, go, longDate, money, today } from "../util.js";
 import { startersFor, starterSummary } from "../starters.js";
 
 const plural = (n) => `${n} student${n === 1 ? "" : "s"}`;
@@ -15,10 +17,7 @@ export default function Classes() {
   const [yearId, setYearId] = useState("");
   const [sheet, setSheet] = useState(null);
   const y = years.find((x) => x.id === yearId) || year;
-  const counts = useLoad(y ? `${school.id}:students:counts:${y.id}` : null, async () => {
-    const rows = await run(from("students").select("class_id").eq("school_id", school.id).eq("status", "active").limit(20000));
-    const n = {}; for (const r of rows) if (r.class_id) n[r.class_id] = (n[r.class_id] || 0) + 1; return n;
-  });
+  const counts = useClassCounts();
   const mine = useLoad(`${school.id}:subjects:mine`, () => run(from("subjects").select("class_id").eq("school_id", school.id).eq("teacher_id", me.id)));
   const list = (classes.data || []).filter((c) => c.year_id === y?.id);
   const name = (id) => members.data?.find((m) => m.user_id === id)?.name;
@@ -83,27 +82,33 @@ function Starter({ yearName }) {
   );
 }
 
+/** Everything about one class in one place. The categories are always all in view, never hidden off the side. */
 export function ClassPage({ id, tab }) {
-  const { school, can, w, me, years } = useSchool();
+  const { can, w, years } = useSchool();
   const classes = useClasses();
   const cls = classes.data?.find((c) => c.id === id);
   const students = useClassStudents(id);
   const subjects = useSubjects(id);
   const members = useMembers();
   const admin = can("admin", "registrar");
-  const tabs = [["grades", "Grades"], ["attendance", "Attendance"], ["students", "Students"], ["timetable", "Timetable"], admin && ["setup", "Setup"]].filter(Boolean);
-  const t = tab || "grades";
+  const cats = [["students", "Students"], ["grades", "Grades"], ["timetable", "Timetable"], ["papers", "Papers"], can("admin", "bursar", "registrar") && ["fees", "Fees"], ["attendance", "Attendance"], admin && ["setup", "Setup"]].filter(Boolean);
+  const t = cats.some(([c]) => c === tab) ? tab : "students";
   if (!cls) return <Page title={w.Class} back="classes"><Status q={classes}><Empty>That {w.class} no longer exists.</Empty></Status></Page>;
+  const sponsor = members.data?.find((m) => m.user_id === cls.sponsor_id)?.name;
   const props = { cls, students: students.data || [], subjects: subjects.data || [], members: members.data || [], reloadSubjects: subjects.reload, reloadStudents: students.reload };
   return (
-    <Page title={cls.name} back="classes" sub={`${years.find((y) => y.id === cls.year_id)?.name || ""} · ${plural(props.students.length)}`}>
-      <Tabs tabs={tabs} value={t} onChange={(x) => go(`class/${id}/${x}`)} />
+    <Page title={cls.name} back="classes" sub={[years.find((y) => y.id === cls.year_id)?.name, students.data && plural(students.data.length), sponsor && `${w.sponsor}: ${sponsor}`].filter(Boolean).join(" · ")}>
+      <nav className="ccats" aria-label={`Everything for ${cls.name}`}>
+        {cats.map(([c, label]) => <a key={c} href={`#/class/${id}/${c}`} aria-current={t === c ? "page" : undefined}>{label}</a>)}
+      </nav>
       {students.stale || subjects.stale ? <p className="note warn">No connection: showing the last saved copy. Marks and attendance you enter are kept and sent later.</p> : null}
+      {t === "students" ? <Status q={students}><Roster {...props} /></Status> : null}
       {t === "grades" ? <Grades {...props} /> : null}
-      {t === "attendance" ? <Attendance {...props} canMark={can("admin", "registrar", "teacher")} /> : null}
-      {t === "students" ? <Roster {...props} /> : null}
       {t === "timetable" ? <Timetable {...props} canWrite={admin} /> : null}
-      {t === "setup" && admin ? <Setup {...props} /> : null}
+      {t === "papers" ? <Papers cls={cls} /> : null}
+      {t === "fees" ? <Status q={students}><ClassFees {...props} /></Status> : null}
+      {t === "attendance" ? <Attendance {...props} canMark={can("admin", "registrar", "teacher")} /> : null}
+      {t === "setup" ? <Setup {...props} /> : null}
     </Page>
   );
 }
@@ -243,13 +248,64 @@ function Attendance({ cls, students, canMark }) {
 
 // ───────────── Students in the class ─────────────
 function Roster({ cls, students }) {
-  const { can, w } = useSchool();
+  const { can, w, years, year } = useSchool();
+  const classes = useClasses();
+  const [adding, setAdding] = useState(false);
+  const canWrite = can("admin", "registrar");
   return (
     <>
-      {students.length ? <ul className="list">{students.map((s, i) => <Row key={s.id} href={`#/student/${s.id}`} title={`${i + 1}. ${s.name}`} sub={s.student_no} right="›" />)}</ul>
-        : <Empty>No students in this {w.class} yet.</Empty>}
-      {can("admin", "registrar") ? <p className="note">Add students on the <a href="#/students">Students</a> page (pick this {w.class} there), or move a whole {w.class} here from Setup.</p> : null}
+      {students.length ? (
+        <ul className="list">{students.map((s, i) => <Row key={s.id} href={`#/student/${s.id}`} lead={<span className="row-no" aria-hidden="true">{i + 1}</span>} title={s.name} sub={s.guardian ? `Parent: ${s.guardian}` : null} right={s.student_no} />)}</ul>
+      ) : <Empty>No students in this {w.class} yet.</Empty>}
+      {canWrite ? <div className="stack"><button type="button" className={"btn" + (students.length ? "" : " pri")} onClick={() => setAdding(true)}>Add students to {cls.name}</button></div> : null}
+      {adding ? <BulkAdd opts={classOptions(classes.data, years, year)} initialClass={cls.id} onClose={() => setAdding(false)} /> : null}
     </>
+  );
+}
+
+// ───────────── Papers for this class ─────────────
+const PAPERS = [["For the whole class", ["class_list", "notice", "timetable"]], ["For each student", ["report_card", "id_card", "transcript", "enrollment", "fee_statement", "clearance"]]];
+function Papers({ cls }) {
+  const { school, role, w } = useSchool();
+  const list = templatesFor(school, role);
+  return (
+    <>
+      {PAPERS.map(([title, ids]) => {
+        const items = ids.map((id) => list.find((t) => t.id === id)).filter(Boolean);
+        return items.length ? (
+          <div key={title} className="block"><h2 className="h">{title.replace("class", w.class)}</h2>
+            <ul className="list">{items.map((t) => <Row key={t.id} href={t.href} title={t.name} sub={t.help} right="›" />)}</ul></div>
+        ) : null;
+      })}
+      <p className="note">To fill one in for {cls.name}, open it, tap “From school records”, then choose {cls.name}.</p>
+    </>
+  );
+}
+
+// ───────────── Who in this class owes fees ─────────────
+const inParts = async (table, ids, year) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 60) }, (_, i) => run(from(table).select("*").eq("year_id", year).in("student_id", ids.slice(i * 60, i * 60 + 60)))))).flat();
+function ClassFees({ cls, students }) {
+  const { school, cur } = useSchool();
+  const ids = students.map((s) => s.id);
+  const q = useLoad(`${school.id}:fees:class:${cls.id}`, async () => {
+    const [items, adjustments, payments] = await Promise.all([run(from("fee_items").select("*").eq("school_id", school.id).eq("year_id", cls.year_id)), inParts("fee_adjustments", ids, cls.year_id), inParts("payments", ids, cls.year_id)]);
+    return { items, adjustments, payments };
+  }, [ids.join()]);
+  if (!ids.length) return <Empty>No students here yet, so nothing is billed.</Empty>;
+  const rows = q.data ? students.map((s) => ({ ...s, ...feeSummary({ ...q.data, student: s, classes: [cls], yearId: cls.year_id }) })).sort((a, b) => b.balance - a.balance) : [];
+  const total = (k) => rows.reduce((n, r) => n + r[k], 0);
+  const owing = rows.filter((r) => r.balance > 0);
+  return (
+    <Status q={q}>
+      <ul className="stats">
+        <li><div className="stat"><b>{money(total("billed"), cur)}</b><span>Billed</span></div></li>
+        <li><div className="stat"><b>{money(total("paidSum"), cur)}</b><span>Paid</span></div></li>
+        <li><div className="stat"><b>{money(owing.reduce((n, r) => n + r.balance, 0), cur)}</b><span>Still owed by {owing.length}</span></div></li>
+      </ul>
+      {rows.some((r) => r.billed || r.paidSum) ? (
+        <ul className="list">{rows.map((r) => <Row key={r.id} href={`#/student/${r.id}/fees`} title={r.name} sub={`Paid ${money(r.paidSum, cur)} of ${money(r.billed, cur)}`} right={r.balance > 0 ? <b className="bad-ink">{money(r.balance, cur)}</b> : <span>Paid up</span>} />)}</ul>
+      ) : <Empty>Nothing billed yet. Add this year's fees under <a href="#/fees/items">Fees › Fee list</a>.</Empty>}
+    </Status>
   );
 }
 
