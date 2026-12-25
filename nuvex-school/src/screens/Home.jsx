@@ -1,157 +1,142 @@
-// Home, the first screen after signing in. Like a design app's home: a search box, then "Templates you might like"
-// (pictures of real papers in this school's look, picked for your job), then template categories. Below that, the
-// school's notices, newest first. A short list at the very top only when something is waiting for you.
-// More notices load by themselves as you near the end, 10 at a time, so a weak connection only fetches what is read.
-// Admin and registrar post with the button beside "School notices".
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { from, refresh, rpc, run, useLoad } from "../db.js";
-import { Form, Icon, Sheet, useSchool } from "../ui.jsx";
-import { ago, longDate } from "../util.js";
-import { CategoryRow, DesignShelf, Grid, picksFor, searchTemplates, Shelf, templatesFor } from "../gallery.jsx";
+// Home: the whole school's records, opened like a filing cabinet. The school's name and one search box over everything,
+// then a folder for each part of the school with its real numbers, every class one tap away, the latest notices, and
+// a short row of templates at the bottom. What shows depends on the person's job.
+import { useMemo, useState } from "react";
+import { from, rpc, run, useLoad } from "../db.js";
+import { Icon, useSchool } from "../ui.jsx";
+import { useClassCounts, useClasses } from "../data.js";
+import { money } from "../util.js";
+import { picksFor, Shelf, templatesFor } from "../gallery.jsx";
+import Find from "./Find.jsx";
+import Noticeboard from "./Noticeboard.jsx";
 
-const PAGE = 10;
-const AUDIENCE = { all: "Everyone", staff: "Staff only", students: "Students & parents" };
-const noticesPage = (school, from_) => run(from("announcements").select("*").eq("school_id", school).order("created_at", { ascending: false }).order("id").range(from_, from_ + PAGE - 1));
+const num = (n) => (n ?? 0).toLocaleString("en-US");
+const many = (n, one, more = one + "s") => (n === 1 ? one : more);
+// The folder each job opens most comes first; the rest keep their order.
+const FIRST = { teacher: "classes", bursar: "money", librarian: "library" };
 
-export default function Home() {
-  const { school, can } = useSchool();
-  const canWrite = can("admin", "registrar");
-  const stats = useLoad(`${school.id}:stats`, () => rpc("school_stats", { p_school: school.id }));
-  const first = useLoad(`${school.id}:notices:feed`, () => noticesPage(school.id, 0));
-  const [more, setMore] = useState([]);
-  const [end, setEnd] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [moreErr, setMoreErr] = useState("");
-  const [writing, setWriting] = useState(false);
-  const busy = useRef(false);
-
-  // When the first page reloads (new notice, back online), start the extra pages again from it.
-  useEffect(() => { setMore([]); setEnd((first.data || []).length < PAGE); setMoreErr(""); }, [first.data]);
-  const posts = [...(first.data || []), ...more];
-
-  const loadMore = useCallback(async () => {
-    if (busy.current || end || first.data == null) return;
-    busy.current = true; setLoading(true); setMoreErr("");
-    try {
-      const rows = await noticesPage(school.id, (first.data || []).length + more.length);
-      setMore((m) => [...m, ...rows]);
-      if (rows.length < PAGE) setEnd(true);
-    } catch (e) { setMoreErr(e.message); }
-    busy.current = false; setLoading(false);
-  }, [end, first.data, more.length, school.id]);
-
-  // Load the next page when the bottom of the feed comes near (a button does the same for anyone who prefers it).
-  const sentinel = useRef(null);
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || end || moreErr || !("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && loadMore(), { rootMargin: "600px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [loadMore, end, moreErr]);
-
-  // Only things that need someone to act, and only when they do.
-  const s = stats.data || {};
-  const waiting = [
-    canWrite && s.pending > 0 && ["admissions", `${s.pending} new application${s.pending === 1 ? "" : "s"} waiting`],
-    s.leave_waiting > 0 && ["staff/leave", `${s.leave_waiting} leave request${s.leave_waiting === 1 ? "" : "s"} waiting`],
-    can("admin", "registrar", "teacher") && stats.data && !(s.present || s.absent) && ["classes", "Attendance not taken yet today"],
-  ].filter(Boolean);
-  const close = useCallback(() => setWriting(false), []);
-
-  return (
-    <section className="feed" aria-label="Home">
-      {waiting.length ? (
-        <ul className="waiting" role="list" aria-label="Waiting for you">
-          {waiting.map(([path, text]) => <li key={path}><a href={"#/" + path}><b>{text}</b><Icon name="next" size={18} /></a></li>)}
-        </ul>
-      ) : null}
-      <Gallery />
-      <div className="board-h">
-        <h2>School notices</h2>
-        {canWrite ? <button type="button" className="btn" onClick={() => setWriting(true)}>Post a notice</button> : null}
-      </div>
-      {first.stale ? <p className="feed-note warn">No connection: showing the last saved copy.</p> : null}
-      {first.error && first.data == null ? <p className="feed-note bad-ink" role="alert">{first.error} <button className="link" onClick={first.reload}>Try again</button></p> : null}
-      {first.data == null && !first.error ? <p className="feed-note">Loading…</p> : null}
-      {first.data && !posts.length ? (
-        <div className="feed-empty"><b>No notices yet</b><span>{canWrite ? "Post the first one with the button above." : "School notices will show up here."}</span></div>
-      ) : null}
-
-      {posts.map((n) => <Post key={n.id} n={n} />)}
-
-      {posts.length ? (
-        <div ref={sentinel} className="feed-end">
-          {moreErr ? <p className="feed-note bad-ink" role="alert">{moreErr} <button className="link" onClick={loadMore}>Try again</button></p>
-            : end ? <p className="feed-note">You're all caught up.</p>
-            : <button type="button" className="link" onClick={loadMore} disabled={loading}>{loading ? "Loading…" : "Show older notices"}</button>}
-        </div>
-      ) : null}
-
-      {writing ? (
-        <Sheet title="New notice" onClose={close}>
-          <Form submit="Post" initial={{ audience: "all" }} fields={[
-            { k: "title", label: "Title", required: true },
-            { k: "body", label: "Message", type: "textarea", rows: 5 },
-            { k: "audience", label: "Who sees it", type: "select", required: true, options: Object.entries(AUDIENCE) },
-          ]} onSubmit={async (v) => {
-            await run(from("announcements").insert({ ...v, body: v.body || "", school_id: school.id }));
-            setWriting(false); refresh(`${school.id}:notices`);
-          }} />
-        </Sheet>
-      ) : null}
-    </section>
-  );
+/** The folders this person may open: { id, name, href, color, figure, noun, waiting?: [href, text], links: [[href, name]] }.
+ *  s = school_stats, null until loaded; a figure stays undefined until it is known. */
+function cabinet({ s, w, role, can, cur, papers, kind }) {
+  const office = can("admin", "registrar"), teaches = can("admin", "registrar", "teacher"), pay = can("admin", "bursar");
+  const link = (ok, href, name) => ok && ["#/" + href, name];
+  const list = [
+    { id: "students", name: "Students", href: "#/students", color: "#f2d675", figure: s && num(s.students), noun: many(s?.students, "student"),
+      links: [link(true, "students", `By ${w.class}`), link(teaches, "discipline", "Discipline")] },
+    { id: "classes", name: w.Classes, href: "#/classes", color: "#a9cfe0", figure: s && num(s.classes), noun: `${many(s?.classes, w.class, w.classes)} this year`,
+      links: [link(true, "classes", kind === "university" ? "Courses & grades" : "Subjects & grades"), link(teaches, "exams", "Exams"), link(can("admin", "registrar", "bursar", "teacher"), "documents/report_card", w.report + "s")] },
+    can("admin", "bursar", "registrar") && { id: "money", name: "Money", href: "#/fees", color: "#b4d6a4",
+      figure: s && s.paid_month != null ? money(s.paid_month, cur).replace(/\.00$/, "") : undefined, noun: pay ? "received this month" : "Fees and payments",
+      links: [link(true, "fees/balances", "Who owes"), link(true, "fees/payments", "Payments"), link(true, "fees/items", "Fee list"), link(pay, "staff/payroll", "Payroll")] },
+    office && { id: "admissions", name: "Admissions", href: "#/admissions", color: "#f0b9b4", figure: s && num(s.pending), noun: s?.pending ? `${many(s.pending, "application")} waiting for an answer` : "applications waiting",
+      links: [link(true, "admissions", "Applications"), link(true, "documents/admission", "Admission letter")] },
+    { id: "staff", name: "Staff", href: can("admin", "registrar", "bursar") ? "#/staff" : "#/leave", color: "#e2c391", figure: s && num(s.team), noun: `${many(s?.team, "person", "people")} with a login`,
+      waiting: s?.leave_waiting > 0 && ["#/staff/leave", `${s.leave_waiting} leave ${many(s.leave_waiting, "request")} waiting`],
+      links: [link(can("admin", "registrar", "bursar"), "staff", "Staff records"), link(true, "leave", "My leave"), link(can("admin"), "team", "Logins & roles")] },
+    { id: "library", name: "Library", href: "#/library", color: "#cfc6de", figure: s && num(s.loans), noun: `${many(s?.loans, "book")} out on loan`,
+      links: [link(true, "library/books", "Books"), link(true, "library/loans", "Who has them")] },
+    { id: "papers", name: "Papers", href: "#/documents", color: "#f3c48a", figure: num(papers), noun: `${many(papers, "template")} to fill in and print`,
+      links: [link(true, "documents", "Templates"), link(true, "documents/issued", "Issued papers"), link(true, "notices", "Notices")] },
+  ].filter(Boolean).map((f) => ({ ...f, links: f.links.filter(Boolean) }));
+  return list.sort((a, b) => (b.id === FIRST[role]) - (a.id === FIRST[role]));
 }
 
-/** The template part of Home: search, picks for this person's job, and categories. */
-function Gallery() {
-  const { school, role, year } = useSchool();
-  const [q, setQ] = useState("");
-  const list = useMemo(() => templatesFor(school, role), [school, role]);
-  const picks = useMemo(() => picksFor(list, role), [list, role]);
-  const found = q.trim() ? searchTemplates(list, q) : null;
-  const yn = year?.name;
+export default function Home() {
+  const { school, role, can, w, cur, year } = useSchool();
+  const stats = useLoad(`${school.id}:stats`, () => rpc("school_stats", { p_school: school.id }));
+  const classes = useClasses();
+  const counts = useClassCounts();
+  const [text, setText] = useState("");
+  const q = text.trim().replace(/\s+/g, " ");
+  const templates = useMemo(() => templatesFor(school, role), [school, role]);
+  const folders = useMemo(() => cabinet({ s: stats.data, w, role, can, cur, papers: templates.length, kind: school.kind }), [stats.data, w, role, can, cur, templates, school.kind]);
+  const picks = useMemo(() => picksFor(templates, role), [templates, role]);
+  const s = stats.data;
+  const isNew = s && (!s.students || !s.classes);
+
   return (
-    <div className="gal">
-      <label className="gal-search">
-        <Icon name="search" size={20} />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search templates" aria-label="Search templates" />
-      </label>
-      {found ? (
-        found.length ? <Grid school={school} list={found} yearName={yn} /> : <p className="feed-note">No template matches “{q.trim()}”. <a href="#/documents">See them all</a></p>
-      ) : (
+    <div className={"home" + (q ? " is-finding" : "")}>
+      <header className="cover">
+        <div className="cover-id">
+          {school.logo ? <img src={school.logo} alt="" /> : null}
+          <div><h1>{school.name}</h1>{school.motto ? <p>{school.motto}</p> : null}</div>
+        </div>
+        <label className="cover-find">
+          <Icon name="search" size={22} />
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Find a student, ${w.class}, paper…`} aria-label="Search the whole school" autoComplete="off" enterKeyHint="search" />
+        </label>
+      </header>
+      {q ? <Find q={q} classes={classes.data} counts={counts.data} folders={folders} templates={templates} /> : (
         <>
-          <section className="desk" aria-label="Templates you might like">
-            <div className="gal-h"><h2>Templates you might like</h2><a href="#/documents">See all</a></div>
-            <Shelf school={school} list={picks} yearName={yn} label="Templates you might like" />
+          {isNew ? <StartHere s={s} /> : null}
+          <nav className="cabinet" aria-label="School records">
+            <ul role="list">{folders.map((f, i) => <Folder key={f.id} f={f} at={i % 3} />)}</ul>
+          </nav>
+          {stats.stale ? <p className="feed-note warn">No connection: these are the last saved numbers.</p> : null}
+          {stats.error && !s ? <p className="feed-note bad-ink" role="alert">Couldn't load the numbers. {stats.error} <button className="link" onClick={stats.reload}>Try again</button></p> : null}
+          <ClassIndex classes={classes} counts={counts} year={year} />
+          <Noticeboard />
+          <section className="home-papers" aria-label="Templates">
+            <div className="gal-h"><h2>Templates</h2><a href="#/documents">See all {templates.length}</a></div>
+            <Shelf school={school} list={picks} yearName={year?.name} label="Templates" />
           </section>
-          {picks[0] ? (
-            <>
-              <div className="gal-h"><h2>{picks[0].name}, 15 ways</h2><a href={picks[0].href}>See all 15</a></div>
-              <DesignShelf school={school} t={picks[0]} yearName={yn} />
-            </>
-          ) : null}
-          <div className="gal-h"><h2>Browse by kind</h2></div>
-          <CategoryRow school={school} list={list} yearName={yn} />
         </>
       )}
     </div>
   );
 }
 
-function Post({ n }) {
-  const [open, setOpen] = useState(false);
-  const long = n.body.length > 280 || n.body.split("\n").length > 6;
+function Folder({ f, at }) {
   return (
-    <article className="post">
-      <time dateTime={n.created_at} title={longDate(n.created_at)}>{ago(n.created_at)}</time>
-      <div className="post-m">
-        <h3 className="post-t">{n.title}</h3>
-        {n.body ? <p className={"post-b" + (long && !open ? " is-clamped" : "")}>{n.body}</p> : null}
-        {long ? <button type="button" className="link post-more" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Show less" : "Show more"}</button> : null}
-        {n.audience !== "all" ? <span className="post-aud">{AUDIENCE[n.audience] || n.audience}</span> : null}
-      </div>
-    </article>
+    <li className="folder" style={{ "--cat": f.color, "--at": at }}>
+      <a className="folder-a" href={f.href}>
+        <b className="folder-tab">{f.name}</b>
+        {f.figure !== undefined ? <span className="folder-n">{f.figure}</span> : null}
+        <span className={"folder-w" + (f.figure === undefined ? " is-alone" : "")}>{f.noun}</span>
+      </a>
+      {f.waiting ? <a className="folder-wait" href={f.waiting[0]}>{f.waiting[1]}<Icon name="next" size={16} /></a> : null}
+      <ul className="folder-l" role="list">{f.links.map(([href, name]) => <li key={href + name}><a href={href}>{name}</a></li>)}</ul>
+    </li>
+  );
+}
+
+/** Every class of this year with its number of students. A teacher's own classes come first. */
+function ClassIndex({ classes, counts, year }) {
+  const { school, me, can, w } = useSchool();
+  const teacher = can("teacher");
+  const mine = useLoad(teacher ? `${school.id}:subjects:mine` : null, () => run(from("subjects").select("class_id").eq("school_id", school.id).eq("teacher_id", me.id)));
+  const list = (classes.data || []).filter((c) => c.year_id === year?.id);
+  if (classes.error && !classes.data) return <p className="feed-note bad-ink" role="alert">Couldn't load the {w.classes}. {classes.error} <button className="link" onClick={classes.reload}>Try again</button></p>;
+  if (!list.length) return null;
+  const own = teacher ? list.filter((c) => c.sponsor_id === me.id || mine.data?.some((x) => x.class_id === c.id)) : [];
+  const n = counts.data;
+  const cell = (href, name, count) => <li key={href}><a href={href}><b>{name}</b><span>{count ?? ""}</span></a></li>;
+  const cells = (xs) => xs.map((c) => cell(`#/class/${c.id}`, c.name, n && (n[c.id] || 0)));
+  return (
+    <section className={"cindex" + (school.kind === "university" ? " is-long" : "")} aria-label={`Students by ${w.class}`}>
+      {own.length ? <><div className="cindex-h"><h2>Your {w.classes}</h2></div><ul role="list">{cells(own)}</ul></> : null}
+      <div className="cindex-h"><h2>Students by {w.class}</h2><a href="#/students">All students</a></div>
+      <ul role="list">{cells(list)}{n?.none ? cell("#/students/none", `Not in a ${w.class}`, n.none) : null}</ul>
+    </section>
+  );
+}
+
+/** A new school has empty folders: say what to do first, in order. */
+function StartHere({ s }) {
+  const { school, can, w } = useSchool();
+  if (!can("admin", "registrar")) return <p className="feed-note">This school is still being set up. The administrator is adding the {w.classes} and students.</p>;
+  const steps = [
+    ["#/classes", `Add your ${w.classes}`, `Pick a ready-made set and every ${w.class} comes with its ${w.subjects}`, s.classes > 0],
+    ["#/students", "Add your students", "Paste a whole list of names at once; each gets a student number", s.students > 0],
+    can("admin") && ["#/team", "Let your staff in", "Give each person a code to sign in with their own role", s.team > 1],
+    can("admin") && ["#/settings", "Put in the school's logo and details", "They print at the top of every paper", Boolean(school.logo)],
+  ].filter(Boolean);
+  return (
+    <section className="start" aria-label="Start here">
+      <h2>Start here</h2>
+      <ol>{steps.map(([href, name, why, done], i) => (
+        <li key={href} className={done ? "is-done" : ""}><a href={href}><span className="start-n">{i + 1}</span><span className="row-m"><b>{name}</b><span>{done ? "Done" : why}</span></span><Icon name="next" size={18} /></a></li>
+      ))}</ol>
+    </section>
   );
 }

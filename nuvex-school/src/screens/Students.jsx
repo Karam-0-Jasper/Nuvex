@@ -1,80 +1,157 @@
 import { useEffect, useMemo, useState } from "react";
 import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Empty, Field, Form, Icon, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
-import { classOptions, feeSummary, STUDENT_FIELDS, useClasses } from "../data.js";
+import { allRows, classOptions, feeSummary, matchWords, STUDENT_FIELDS, useClassCounts, useClasses, useClassStudents } from "../data.js";
 import { averages, colsFor, cellValue, gpa, scoreMap } from "../grades.js";
 import Files from "../files.jsx";
 import { templatesFor } from "../gallery.jsx";
 import { appUrl, downloadCsv, GENDER, go, longDate, money, shortDate, shrinkImage, today } from "../util.js";
 
-const initial = (name) => (name.trim()[0] || "").toUpperCase();
 const STATUS_TONE = { active: "", suspended: "warn", graduated: "good", left: "mute" };
 
-export default function Students() {
+const MAX = 300; // most names one search shows
+const studentRow = (s, sub) => <Row key={s.id} href={`#/student/${s.id}`} title={s.name} sub={sub} right={s.student_no} />;
+const saved = () => { try { return JSON.parse(sessionStorage.getItem("ns.stu.open")) || []; } catch { return []; } };
+
+/** Every student, filed under their class. A class loads its names only when opened, so a big school costs no more data
+ *  than a small one. #/students/<class id>, /none or /gone opens that group straight away. */
+export default function Students({ open: first }) {
   const { school, can, years, year, w } = useSchool();
   const classes = useClasses();
+  const counts = useClassCounts();
   const opts = useMemo(() => classOptions(classes.data, years, year), [classes.data, years, year]);
   const [cls, setCls] = useState(() => sessionStorage.getItem("ns.stu.cls") || "");
+  const [open, setOpen] = useState(() => (first ? [first] : saved()));
   const [find, setFind] = useState("");
   const [term, setTerm] = useState("");
   const [adding, setAdding] = useState(null); // "one" | "many"
+  const [err, setErr] = useState("");
   useEffect(() => { const t = setTimeout(() => setTerm(find.trim()), 350); return () => clearTimeout(t); }, [find]);
+  useEffect(() => { if (first) { setOpen([first]); setCls(""); } }, [first]);
   useEffect(() => { sessionStorage.setItem("ns.stu.cls", cls); }, [cls]);
-
-  const q = useLoad(`${school.id}:students:list:${cls}:${term}`, () => {
-    let b = from("students").select("*").eq("school_id", school.id);
-    if (cls === "none") b = b.is("class_id", null); else if (cls) b = b.eq("class_id", cls);
-    if (term) b = b.ilike("name", `*${term.replace(/[*,()]/g, " ")}*`);
-    return run(b.order("name").limit(300));
-  });
-  const className = (id) => classes.data?.find((c) => c.id === id)?.name || "No class";
+  useEffect(() => { sessionStorage.setItem("ns.stu.open", JSON.stringify(open)); }, [open]);
   const canWrite = can("admin", "registrar");
+  const realClass = cls && cls !== "none" && cls !== "gone" ? cls : "";
+  const n = counts.data;
 
-  function exportCsv() {
-    downloadCsv("students.csv", [["Number", "Name", w.Class, "Gender", "Date of birth", "Guardian", "Guardian phone", "Status"],
-      ...q.data.map((s) => [s.student_no, s.name, className(s.class_id), GENDER[s.gender] || "", s.dob || "", s.guardian || "", s.guardian_phone || "", s.status])]);
+  // This year's classes always show; an older one only while students are still sitting in it.
+  const groups = [
+    ...opts.filter(([id]) => n?.[id] || classes.data.find((c) => c.id === id).year_id === year?.id).map(([id, name]) => ({ id, name, count: n && (n[id] || 0) })),
+    ...(n?.none || cls === "none" || first === "none" ? [{ id: "none", name: `Not in a ${w.class}`, count: n?.none }] : []),
+    { id: "gone", name: "No longer active", hint: "Graduated, left or suspended" },
+  ];
+  const shown = cls ? groups.filter((g) => g.id === cls) : groups;
+  const toggle = (id) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+
+  async function exportCsv() {
+    setErr("");
+    const className = (id) => classes.data?.find((c) => c.id === id)?.name || "";
+    try {
+      const rows = await allRows(() => inGroup(from("students").select("*").eq("school_id", school.id), cls).order("name").order("id"));
+      downloadCsv("students.csv", [["Number", "Name", w.Class, "Gender", "Date of birth", "Guardian", "Guardian phone", "Status"],
+        ...rows.map((s) => [s.student_no, s.name, className(s.class_id), GENDER[s.gender] || "", s.dob || "", s.guardian || "", s.guardian_phone || "", s.status])]);
+    } catch (e) { setErr(e.message); }
   }
 
   return (
-    <Page title="Students" sub={q.data ? `${q.data.length}${q.data.length === 300 ? "+" : ""} shown` : ""}
+    <Page title="Students" sub={n ? `${n.total.toLocaleString("en-US")} active, filed by ${w.class}` : `Filed by ${w.class}`}
       actions={canWrite ? <button className="btn pri" onClick={() => setAdding("one")}>Add</button> : null}>
-      <div className="bar wrap">
+      <div className="bar wrap stu-find">
+        <input className="search" type="search" placeholder="Name or student number" aria-label="Search by name or student number" value={find} onChange={(e) => setFind(e.target.value)} />
         <select aria-label={w.Class} value={cls} onChange={(e) => setCls(e.target.value)}>
           <option value="">All {w.classes}</option>
           {opts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           <option value="none">Not in a {w.class}</option>
+          <option value="gone">No longer active</option>
         </select>
-        <input className="search" type="search" placeholder="Search by name" aria-label="Search by name" value={find} onChange={(e) => setFind(e.target.value)} />
       </div>
-      <Status q={q} empty={term ? `Nobody matches “${term}”.` : "No students here yet."}>
-        <ul className="list">
-          {(q.data || []).map((s, i, all) => {
-            const letter = initial(s.name); // shown once, beside the first name that starts with it
-            return <Row key={s.id} href={`#/student/${s.id}`} lead={<span className="row-i" aria-hidden="true">{i && initial(all[i - 1].name) === letter ? "" : letter}</span>} title={s.name}
-              sub={<>{className(s.class_id)}{s.status !== "active" ? <Pill tone={STATUS_TONE[s.status]}>{s.status}</Pill> : null}</>} right={s.student_no} />;
-          })}
-        </ul>
-        {q.data?.length === 300 ? <p className="note">Showing the first 300. Pick a {w.class} or search to narrow it down.</p> : null}
-      </Status>
+      {term ? <Found term={term} cls={cls} classes={classes.data || []} /> : (
+        <>
+          {counts.stale ? <p className="note warn">No connection: showing the last saved copy.</p> : null}
+          <Status q={classes}>
+            <ul className="files">
+              {shown.map((g) => <Group key={g.id} g={g} open={Boolean(cls) || open.includes(g.id)} onToggle={cls ? null : () => toggle(g.id)} />)}
+            </ul>
+          </Status>
+          {n && !n.total ? <Empty>{canWrite ? "No students here yet. Add one with the button at the top, or paste a whole list below." : "No students here yet."}</Empty> : null}
+        </>
+      )}
       <div className="stack">
         {canWrite ? <button className="btn" onClick={() => setAdding("many")}>Add many students at once</button> : null}
-        {q.data?.length ? <button className="btn ghost" onClick={exportCsv}>Download this list (CSV)</button> : null}
+        {!term && n?.total ? <button className="btn ghost" onClick={exportCsv}>Download {cls ? "this group" : "all students"} (CSV)</button> : null}
+        {err ? <p className="err" role="alert">{err}</p> : null}
       </div>
       {adding === "one" ? (
         <Sheet title="New student" onClose={() => setAdding(null)}>
-          <Form fields={STUDENT_FIELDS(opts)} initial={{ class_id: cls && cls !== "none" ? cls : "", status: "active", admitted_on: today() }} submit="Add student"
+          <Form fields={STUDENT_FIELDS(opts)} initial={{ class_id: realClass, status: "active", admitted_on: today() }} submit="Add student"
             onSubmit={async (v) => {
               const [row] = await run(from("students").insert({ ...v, school_id: school.id }).select());
               refresh(`${school.id}:students`, `${school.id}:stats`); setAdding(null); go(`student/${row.id}`);
             }} />
         </Sheet>
       ) : null}
-      {adding === "many" ? <BulkAdd opts={opts} initialClass={cls && cls !== "none" ? cls : ""} onClose={() => setAdding(null)} /> : null}
+      {adding === "many" ? <BulkAdd opts={opts} initialClass={realClass} onClose={() => setAdding(null)} /> : null}
     </Page>
   );
 }
 
-function BulkAdd({ opts, initialClass, onClose }) {
+/** Narrow a students query to one group: a class, "none" (active, no class), "gone" (not active) or "" for everyone. */
+function inGroup(query, id) {
+  if (id === "gone") return query.neq("status", "active");
+  if (id === "none") return query.eq("status", "active").is("class_id", null);
+  return id ? query.eq("status", "active").eq("class_id", id) : query;
+}
+
+function Group({ g, open, onToggle }) {
+  const isClass = g.id !== "none" && g.id !== "gone";
+  const head = <><span className="row-m"><span className="row-t">{g.name}</span>{g.hint ? <span className="row-s">{g.hint}</span> : null}</span><span className="files-n">{g.count ?? ""}</span></>;
+  return (
+    <li className={"files-g" + (open ? " is-open" : "")}>
+      <h2>{onToggle ? <button type="button" className="files-h" aria-expanded={open} onClick={onToggle}>{head}<Icon name="next" size={18} /></button> : <span className="files-h">{head}</span>}</h2>
+      {open ? (isClass ? <ClassNames id={g.id} name={g.name} /> : <OtherNames id={g.id} />) : null}
+    </li>
+  );
+}
+function ClassNames({ id, name }) {
+  const { w } = useSchool();
+  const q = useClassStudents(id);
+  return (
+    <div className="files-b">
+      <Status q={q} empty={`Nobody in this ${w.class} yet.`}><ul className="list">{(q.data || []).map((s) => studentRow(s))}</ul></Status>
+      <a className="files-all" href={`#/class/${id}`}>Everything for {name}: grades, timetable, papers <Icon name="next" size={16} /></a>
+    </div>
+  );
+}
+function OtherNames({ id }) {
+  const { school } = useSchool();
+  const q = useLoad(`${school.id}:students:${id}`, () => run(inGroup(from("students").select("*").eq("school_id", school.id), id).order("name").limit(MAX)));
+  return (
+    <div className="files-b">
+      <Status q={q} empty="Nobody here."><ul className="list">{(q.data || []).map((s) => studentRow(s, id === "gone" ? <Pill tone={STATUS_TONE[s.status]}>{s.status}</Pill> : null))}</ul></Status>
+      {q.data?.length === MAX ? <p className="note">These are the first {MAX}. Search by name for anyone else.</p> : null}
+    </div>
+  );
+}
+
+/** Search results, still filed under their classes. */
+function Found({ term, cls, classes }) {
+  const { school, w } = useSchool();
+  const q = useLoad(`${school.id}:students:find:${cls}:${term}`, () => run(inGroup(matchWords(from("students").select("*").eq("school_id", school.id), term, ["name", "student_no"]), cls).order("name").limit(MAX)));
+  const rows = q.data || [];
+  const at = (id) => { const i = classes.findIndex((c) => c.id === id); return i < 0 ? 1e9 : i; };
+  const ids = [...new Set(rows.map((s) => s.class_id))].sort((a, b) => at(a) - at(b));
+  return (
+    <Status q={q} empty={`Nobody matches “${term}”.`}>
+      <p className="note" role="status">{rows.length === MAX ? `More than ${MAX} match “${term}”. These are the first ${MAX}: type more of the name to narrow it down.` : `${rows.length} match${rows.length === 1 ? "es" : ""} “${term}”`}</p>
+      {ids.map((id) => (
+        <div key={id || "none"} className="block"><h2 className="h">{id ? <a href={`#/class/${id}`}>{classes.find((c) => c.id === id)?.name || `Another ${w.class}`}</a> : `Not in a ${w.class}`}</h2>
+          <ul className="list">{rows.filter((s) => s.class_id === id).map((s) => studentRow(s, s.status !== "active" ? <Pill tone={STATUS_TONE[s.status]}>{s.status}</Pill> : null))}</ul></div>
+      ))}
+    </Status>
+  );
+}
+
+export function BulkAdd({ opts, initialClass, onClose }) {
   const { school, w } = useSchool();
   const [text, setText] = useState("");
   const [cls, setCls] = useState(initialClass);
@@ -119,7 +196,7 @@ export function StudentPage({ id, tab = "profile" }) {
   if (!st) return <Page title="Student" back="students"><Status q={q} /></Page>;
   const cls = classes.data?.find((c) => c.id === st.class_id);
   return (
-    <Page title={st.name} back="students" sub={`${st.student_no} · ${cls ? cls.name : "No " + w.class}`}>
+    <Page title={st.name} back="students" sub={<>{st.student_no} · {cls ? <a href={`#/class/${cls.id}`}>{cls.name}</a> : "No " + w.class}</>}>
       <Tabs tabs={tabs} value={tab} onChange={(t) => go(`student/${id}/${t}`)} />
       {tab === "profile" ? <Profile st={st} photo={photo} reload={q.reload} opts={classOptions(classes.data, years, year)} cls={cls} /> : null}
       {tab === "grades" ? <StudentGrades st={st} classes={classes.data || []} /> : null}
