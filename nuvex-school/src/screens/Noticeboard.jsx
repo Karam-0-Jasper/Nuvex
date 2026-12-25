@@ -1,5 +1,5 @@
-// The school's notices, newest first. Home starts with the latest three; "Show older notices" opens the whole board, and
-// from then on more load by themselves as you near the end, 10 at a time, so weak connections fetch only what is read.
+// The school's notices, newest first. Home starts with the latest three; "Show older notices" opens the rest, 10 more at
+// each tap, so weak connections fetch only what is read and the rooms below the board stay within reach.
 // Admin and registrar post with the button beside the heading.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { from, refresh, run, useLoad } from "../db.js";
@@ -38,15 +38,6 @@ export default function Noticeboard() {
     busy.current = false; setLoading(false);
   }, [end, first.data, more.length, school.id]);
 
-  // Load the next page when the bottom of the board comes near (a button does the same for anyone who prefers it).
-  const sentinel = useRef(null);
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !all || end || moreErr || !("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && loadMore(), { rootMargin: "600px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [loadMore, all, end, moreErr]);
   const close = useCallback(() => setWriting(false), []);
 
   return (
@@ -65,7 +56,7 @@ export default function Noticeboard() {
       {posts.map((n) => <Post key={n.id} n={n} />)}
 
       {loaded.length > FIRST ? (
-        <div ref={sentinel} className="feed-end">
+        <div className="feed-end">
           {!all ? <button type="button" className="link" onClick={() => setAll(true)}>Show older notices</button>
             : moreErr ? <p className="feed-note bad-ink" role="alert">{moreErr} <button className="link" onClick={loadMore}>Try again</button></p>
             : end ? <p className="feed-note">That's every notice.</p>
