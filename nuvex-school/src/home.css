@@ -1,0 +1,139 @@
+/* Home: the school as a building. Flat paint, ink outlines, hard shadows. Every room has its own wall colour and the
+   same painted band in the school's colour along the bottom. The time of day only changes the sky, never the rooms;
+   dark mode is night: dim walls, lit letters. */
+[data-sky] { --ink-l: #161616; --leaf: #2c7a4b; --trunk: #7a4a2a; --grass: #6fae5a; }
+[data-sky="morning"] { --sky: #ffd3a3; --low: #ffe7c9; --sun: #ff8f5a; --on-sky: #161616; }
+[data-sky="day"] { --sky: #79cbf0; --low: #b9e6f7; --sun: #ffd84a; --on-sky: #161616; }
+[data-sky="evening"] { --sky: #ff9a5c; --low: #ffc07a; --sun: #e83f3f; --on-sky: #161616; --leaf: #7a2f3a; --trunk: #5a2430; }
+[data-sky="night"] { --sky: #14204a; --low: #22336b; --sun: transparent; --on-sky: #fff; --leaf: #0b1330; --trunk: #0b1330; --grass: #1f4a35; }
+
+.top.is-sky { background: var(--sky) !important; color: var(--on-sky); border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.top.is-sky .brand, .top.is-sky .mode-btn { color: var(--on-sky); }
+.top.is-sky .brand { font-size: 0.95rem; font-weight: 400; }
+
+.home { --side: max(var(--pad), 16px); --edge: 3px solid #161616; margin: calc(-1 * var(--pad)); display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.home::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--low); } /* sky on both sides of the building on wide screens */
+.home ul { list-style: none; margin: 0; padding: 0; }
+
+/* The front: sky, letters on the roof, zinc, then the school-colour board with the search box. */
+.front { position: relative; background: var(--sky); color: var(--on-sky); isolation: isolate; }
+.front-top { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 var(--side); min-height: 74px; }
+.front-top p { margin: 0; padding-bottom: 14px; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+.roof-flag { flex: none; width: 74px; height: 92px; margin-bottom: -12px; position: relative; z-index: -1; overflow: visible; }
+.sky-art { position: absolute; inset: 0 0 74px; z-index: -2; overflow: hidden; pointer-events: none; }
+.sky-art::after { content: ""; position: absolute; inset: 62% 0 0; background: var(--low); z-index: -1; }
+.sky-sun { position: absolute; left: 50%; top: 14px; width: 190px; height: 190px; margin-left: -95px; border-radius: 50%; background: var(--sun); }
+[data-sky="night"] .sky-sun { width: 50px; height: 50px; margin-left: 6px; top: -2px; }
+.sky-stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sky-cloud { position: absolute; width: 96px; left: 6px; top: 2px; }
+.sky-palm { position: absolute; bottom: -26px; width: 128px; }
+.sky-palm.is-l { left: -58px; } .sky-palm.is-r { right: -52px; transform: scaleX(-1); bottom: -60px; }
+
+.roof-name { margin: 0; margin-inline: var(--side); display: grid; justify-items: center; font-family: "NS Poster", Impact, "Arial Narrow", sans-serif; font-weight: 400; letter-spacing: 0; text-transform: uppercase; line-height: 1; }
+.roof-line { display: block; line-height: 0; white-space: nowrap; }
+.roof-line > span { display: inline-block; line-height: 1.02; color: var(--desk); --a: #fff; --b: #161616; text-shadow: 0.012em 0.012em 0 var(--a), 0.024em 0.024em 0 var(--a), 0.036em 0.036em 0 var(--a), 0.048em 0.048em 0 var(--b), 0.06em 0.06em 0 var(--b); }
+[data-sky="night"] .roof-line > span { color: #ffe9a8; --a: var(--desk); --b: #000; }
+.zinc { height: 26px; margin-top: 4px; border-top: var(--edge); border-bottom: var(--edge); background: repeating-linear-gradient(90deg, #c9d2d6 0 9px, #161616 9px 10.5px, #9eabb1 10.5px 16px); }
+.fascia { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px var(--side) 18px; background: var(--desk); color: #fff; }
+.fascia p { flex: 1; min-width: 0; margin: 0; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+.fascia img { flex: none; width: 48px; height: 48px; padding: 3px; object-fit: contain; background: #fff; }
+.front-find { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding: 0 14px; min-height: 54px; background: #fff; color: #161616; }
+.front-find input { flex: 1; min-width: 0; border: 0; background: none; color: #161616; padding: 14px 0; min-height: 0; font-size: 1.06rem; outline: none; color-scheme: light; }
+.front-find input::placeholder { color: #5c5c5c; }
+.front-find:focus-within { outline: 3px solid #161616; outline-offset: -3px; }
+
+/* A room: wall, sign, big number, drawing, painted band. */
+.room { --wall: #f8e7b9; position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--wall); color: #161616; border-top: var(--edge); }
+.is-money { --wall: #a9dcb4; } .is-admissions { --wall: #ffb9a3; } .is-staff { --wall: #a8d8ee; } .is-library { --wall: #ffc94d; } .print-room { --wall: #f6c9dc; --tint: #f1f1f1; } .is-students { --wall: #ffd95e; }
+.room-in { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 12px; padding: 18px var(--side) 0; }
+.room-a { display: grid; justify-items: start; align-self: start; padding-bottom: 16px; color: inherit; text-decoration: none; }
+.room-sign { padding: 3px 10px 2px; background: #161616; color: #fff; font: 400 1.15rem/1.35 "NS Poster", Impact, sans-serif; letter-spacing: 0.02em; text-transform: uppercase; }
+.room-n { margin-top: 10px; font: 400 5.2rem/1.08 "NS Poster", Impact, sans-serif; font-size: clamp(2.6rem, calc(150vw / max(var(--len), 1)), 5.4rem); white-space: nowrap; }
+.room-w { font-size: 1.05rem; line-height: 1.3; max-width: 22ch; }
+.room-w.is-alone { margin-top: 12px; font-size: 1.5rem; font-weight: 700; }
+.art { display: block; width: min(42vw, 190px); height: auto; margin-bottom: -1px; }
+.art.is-hung { align-self: start; margin-top: 6px; }
+.is-long .room-a { grid-column: 1 / -1; padding-bottom: 0; } .is-long .art { grid-column: 2; margin-top: -8px; }
+.is-wide .room-in { grid-template-columns: minmax(0, 1fr); padding-inline: 0; } .is-wide .room-a { padding-inline: var(--side); }
+.art-line { display: block; width: 100%; height: 118px; }
+.is-students .room-a { padding-bottom: 6px; }
+.art-line.is-books { height: 132px; border-top: var(--edge); }
+.skirting { display: flex; flex-wrap: wrap; background: var(--desk); border-top: var(--edge); padding: 0 calc(var(--side) - 10px) !important; }
+.skirting a { display: flex; align-items: center; min-height: 48px; padding: 0 10px; color: #fff; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; }
+.room-wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 var(--side); background: #d8301e; color: #fff; border-top: var(--edge); font-weight: 700; text-decoration: none; }
+
+/* Doors: one per class. They swing open under the finger. */
+.doors { --wall: #fff3d6; }
+.doors-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 16px var(--side) 12px; color: inherit; text-decoration: none; }
+.doors-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); padding: 0 calc(var(--side) - 6px) !important; }
+.doors-l li { display: grid; border-bottom: var(--edge); margin-bottom: 8px; }
+.doors-l + .skirting { position: relative; margin-top: -11px; } /* the band takes the place of the last floor line */
+.door { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 6px; color: #161616; text-decoration: none; text-align: center; -webkit-tap-highlight-color: transparent; }
+.door-name { display: grid; place-items: end center; min-height: 34px; padding-bottom: 5px; font-size: 0.87rem; line-height: 1.12; overflow-wrap: anywhere; margin-inline: -4px; }
+.door-name.is-tight { font-size: 0.76rem; letter-spacing: -0.02em; }
+.door-frame { display: block; height: 88px; border: var(--edge); border-bottom: 0; background: #ffe58a; perspective: 340px; }
+.door-leaf { position: relative; display: grid; place-items: center; height: 100%; background: var(--paint); transform-origin: left; transition: transform 0.18s ease-out; }
+.door-leaf::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 17px; border-bottom: var(--edge); background: repeating-linear-gradient(0deg, #fff3d6 0 3px, #161616 3px 4.5px); }
+.door-leaf::after { content: ""; position: absolute; right: 6px; top: 56%; width: 6px; height: 6px; border-radius: 50%; background: #161616; }
+.door-n { padding-top: 15px; font: 400 2.1rem/1 "NS Poster", Impact, sans-serif; }
+.door.is-0 { --paint: #ff7d5c; } .door.is-1 { --paint: #3fb8ad; } .door.is-2 { --paint: #ffc531; } .door.is-3 { --paint: #6fb7ee; } .door.is-4 { --paint: #f58fb0; }
+.is-own .door-n { padding-bottom: 19px; font-size: 1.8rem; }
+.door-own { position: absolute; left: 6px; right: 6px; bottom: 0; background: #161616; color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1.6; }
+.door:active .door-leaf { transform: rotateY(-58deg); }
+@media (hover: hover) { .door:hover .door-leaf { transform: rotateY(-38deg); } .room-a:hover .room-w { text-decoration: underline; } .skirting a:hover { text-decoration-thickness: 3px; } }
+.is-uni .doors-l { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.is-uni .door-name { min-height: 50px; }
+
+/* Notices, on the blackboard. */
+.chalk { --bg: #20392f; --ink: #fff; --mute: #c7d6cd; --line: #4a6358; --pri-ink: #ffe58a; --warn: #ffd98a; --tint: #2c4a3e; --good: #bff0c8; background: #20392f; color: #fff; border: 9px solid #b5713a; outline: var(--edge); outline-offset: -3px; box-shadow: inset 0 0 0 3px #161616; padding: 18px 0 12px; }
+.chalk .bad-ink { color: #ffb4a8 !important; }
+.chalk .board-h { border-bottom: 2px dashed #7f988c; }
+.chalk .board-h h2 { font: 400 1.9rem/1.1 "NS Hand", cursive; letter-spacing: 0; }
+.chalk .post-t { font: 400 1.55rem/1.15 "NS Hand", cursive; letter-spacing: 0; color: #fff; }
+.chalk .feed-end, .chalk .feed-empty { padding-bottom: 6px; }
+
+/* Templates pegged on a line. */
+.print-room .shelf { grid-auto-columns: min(34%, 140px); padding: 12px var(--side) 18px !important; margin-top: 4px; border-top: 2.5px solid #161616; }
+.print-room .shelf li { position: relative; }
+.print-room .shelf li::before { content: ""; position: absolute; z-index: 1; left: 50%; top: -22px; width: 9px; height: 26px; margin-left: -4px; background: #ffc531; border: 2px solid #161616; }
+.print-room .tcard { color: inherit; }
+.print-room .tcard b { font-size: 0.9rem; }
+.yard { display: block; width: 100%; height: 150px; background: var(--low); border-top: var(--edge); }
+
+/* A new school's first steps, and search. */
+.start { padding: 20px var(--side); background: var(--bg); border-top: var(--edge); }
+.start h2 { font-size: 1.3rem; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.start ol { list-style: none; margin: 0; padding: 0; }
+.start li { border-bottom: 1px solid var(--line); }
+.start a { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 10px 0; color: var(--ink); text-decoration: none; }
+.start .row-m span { color: var(--mute); font-size: 0.93rem; }
+.start-n { flex: none; width: 34px; height: 34px; display: grid; place-items: center; background: var(--pri); color: var(--on-pri); font-weight: 700; }
+.start .is-done .start-n { background: var(--tint); color: var(--mute); }
+.start .is-done b { color: var(--mute); text-decoration: line-through; }
+.home > .found { padding-block: 16px 28px; min-height: 60dvh; }
+.home > .found, .home > .feed-note { background: var(--bg); }
+
+/* Night (dark mode): the paint dims, the writing turns light. */
+.is-dark .room { background: color-mix(in srgb, var(--wall) 20%, #121212); color: #fff; }
+.is-dark .room-sign { background: #ffe58a; color: #161616; }
+.is-dark .door-name { color: #fff; }
+
+@media (min-width: 700px) {
+  .rooms { display: grid; grid-template-columns: 1fr 1fr; }
+  .rooms > .room:nth-child(even) { border-left: var(--edge); }
+  .rooms > .room:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .sky-palm { width: auto; height: 68%; } .sky-palm.is-l { left: 0; } .sky-palm.is-r { right: 0; }
+  .doors-l { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .door-frame { height: 108px; }
+  .home { border-inline: var(--edge); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .roof-line > span { animation: raise 0.5s cubic-bezier(0.2, 1.3, 0.5, 1) backwards; }
+  .roof-line:nth-child(2) > span { animation-delay: 0.08s; } .roof-line:nth-child(3) > span { animation-delay: 0.16s; }
+  .sky-sun { animation: rise 0.9s ease-out backwards; }
+  .roof-cloth { animation: wave 2.6s ease-in-out infinite alternate; transform-origin: 7px 20px; }
+  @keyframes raise { from { transform: translateY(60%) scaleY(0.2); opacity: 0; } }
+  @keyframes rise { from { transform: translateY(120px); } }
+  @keyframes wave { from { transform: skewY(-3deg); } to { transform: skewY(5deg) scaleX(0.96); } }
+}
+@media (prefers-reduced-motion: reduce) { .door-leaf { transition: none; } }
