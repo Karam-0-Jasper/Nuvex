@@ -88,8 +88,11 @@ input[type="checkbox"] { width: 24px; min-height: 24px; height: 24px; accent-col
 ::placeholder { color: var(--mute); opacity: 1; }
 .form { display: flex; flex-wrap: wrap; gap: 14px 12px; }
 .form > * { flex: 1 1 100%; }
-.field { display: grid; gap: 5px; align-content: start; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; }
 .field.half { flex: 1 1 calc(50% - 6px); min-width: 140px; }
+.field.quarter { flex: 1 1 calc(25% - 9px); min-width: 64px; }
+.field.quarter .field-l { font-size: 0.87rem; }
+[aria-invalid="true"] { border-color: var(--bad); border-width: 2px; }
 .field-l { font-weight: 600; font-size: 0.95rem; }
 .field-h { color: var(--mute); font-size: 0.87rem; margin: 0; }
 .form-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
@@ -250,6 +253,14 @@ label.photo { cursor: pointer; }
 .maker-sample { margin: 0 calc(-1 * var(--pad)); padding: 22px var(--pad) 14px; display: grid; gap: 14px; justify-items: center; background: var(--desk); color: #fff; text-align: center; font-size: 0.93rem; }
 .maker-sample .thumb { max-width: 250px; box-shadow: 0 2px 4px rgb(0 0 0 / 0.4); }
 .maker-sample .thumb.is-wide { max-width: 330px; }
+.maker-sample.is-live .thumb { max-width: 560px; }
+.maker-sample.is-live .thumb.is-card { max-width: 325px; }
+.paper-tap { width: 100%; display: grid; justify-items: center; cursor: text; }
+.wrows { border: 0; margin: 6px 0 0; padding: 0; min-width: 0; display: grid; gap: 14px; justify-items: start; }
+.wrows legend { padding: 0 0 6px; font-weight: 700; font-size: 1.05rem; }
+.wrow { width: 100%; padding: 6px 0 4px; border-top: 1px solid var(--line); gap: 8px 10px; }
+.wrow-h { display: flex; justify-content: space-between; align-items: center; }
+.gap-bottom { margin-bottom: 12px; }
 
 .board-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 var(--pad); padding: 0 0 10px; border-bottom: 2px solid var(--ink); }
 .board-h h2 { font-size: 1.3rem; }

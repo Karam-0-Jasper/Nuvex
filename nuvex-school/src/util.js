@@ -10,7 +10,8 @@ export function shortDate(d) {
   const x = new Date(String(d).slice(0, 10) + "T12:00:00");
   return isNaN(x) ? String(d) : x.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
-export const money = (n, cur = "USD") => (cur === "LRD" ? "L$" : "$") + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** An amount in the school's money. Text that is not a number (a blank line to fill in with a pen) is kept as it is. */
+export const money = (n, cur = "USD") => Number.isNaN(Number(n || 0)) ? String(n) : (cur === "LRD" ? "L$" : "$") + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const initials = (name = "") => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
 export const byName = (a, b) => a.name.localeCompare(b.name);
 export const groupCode = (c = "") => c.replace(/(.{4})(?=.)/g, "$1-");

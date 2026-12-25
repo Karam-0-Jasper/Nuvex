@@ -77,6 +77,7 @@ export function refresh(...prefixes) {
 export function forgetAll() {
   mem.clear();
   try { Object.keys(localStorage).filter((k) => k.startsWith(LS) || k.startsWith("ns.out")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+  try { Object.keys(sessionStorage).filter((k) => k.startsWith("ns.write.")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* ignore */ } // half-written papers (write.jsx)
 }
 
 /** useLoad("students:<class>", () => run(...)) → { data, loading, error, stale, reload } */
