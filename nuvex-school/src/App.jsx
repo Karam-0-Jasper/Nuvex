@@ -8,7 +8,6 @@ import { Row, SchoolCtx, useSchool } from "./ui.jsx";
 import Auth, { NewPassword } from "./screens/Auth.jsx";
 import Onboard from "./screens/Onboard.jsx";
 import Home from "./screens/Home.jsx";
-import { skyNow } from "./rooms.jsx";
 
 // Each area loads only when first opened, so phones on slow data download less up front.
 const Students = lazy(() => import("./screens/Students.jsx"));
@@ -188,7 +187,7 @@ function Shell({ r }) {
 
   return (
     <div className="shell">
-      <header className={"top" + (top === "" ? " is-sky" : "")} data-sky={top === "" ? skyNow(dark) : undefined}>
+      <header className={"top" + (top === "" ? " is-hero" : "")}>
         <a className="brand" href="#/" aria-label={`${school.name}, home`}>
           {school.logo && top !== "" ? <img src={school.logo} alt="" /> : null}
           {/* Home shows the name large just below, so its bar names the year instead. */}
