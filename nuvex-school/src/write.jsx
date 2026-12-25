@@ -1,67 +1,25 @@
-// "Write it yourself": type straight onto any template, with no class, student or connection needed.
-// FIELDS says what can be typed on each paper; pageFrom turns what was typed into the same page shape docs.jsx draws,
-// with blank lines where nothing has been typed yet, so a half-filled paper can be printed and finished with a pen.
+// Typing straight on a paper. The sheet on the screen is the real template with its blanks turned into spots: tap one and
+// type, right where the words will be printed. No class, student or connection is needed.
+//   pageFrom  = what was typed, as the page docs.jsx prints (blank lines where nothing was typed, so a half-filled paper can
+//               be finished with a pen).
+//   spotsPage = the same page with a spot in every place that can be typed.
 // Nothing here is saved to the school's records, so these papers never get a document number or a check code.
-import { useEffect, useRef, useState } from "react";
-import { DOC_TYPES, PrintJob } from "./docs.jsx";
-import { averages, gpa, HIGH_COLS, letter, parseScore, UNI_COLS } from "./grades.js";
-import { DAYS, shrinkImage, today, words } from "./util.js";
-import { Field } from "./ui.jsx";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { DOC_TYPES, DocPage, PrintJob } from "./docs.jsx";
+import { averages, gpa, letter, parseScore } from "./grades.js";
+import { isCard, sizeOf } from "./gallery.jsx";
+import { DAYS, longDate, shrinkImage, today, words } from "./util.js";
 
 const LINE = "____________________", SHORT = "__________";
 const text = (v) => String(v ?? "").trim();
 const or = (v, blank = LINE) => text(v) || blank;
 const num = (v) => { const n = Number(text(v).replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
 const mark = (v) => parseScore(v ?? "") ?? null;
-const lines = (v) => text(v).split(/\n+/).map((x) => x.trim()).filter(Boolean);
+const empties = (n) => Array.from({ length: n }, () => ({}));
 // Papers people rely on as proof, so a typed one says on its foot that it was typed.
 const PROOF = [...DOC_TYPES.filter((t) => t.official).map((t) => t.id), "receipt", "fee_statement", "payslip"];
 const LETTERS = ["enrollment", "admission", "transfer", "testimonial"];
-
-// ── What can be typed on each paper ──
-// { k, label, type?: text|date|month|time|tel|money|mark|select|textarea|photo|rows, size?: half|quarter, hint?, options?,
-//   fields? + add? + item? (for rows) }
-const T = (k, label, more) => ({ k, label, ...more });
-const half = { size: "half" };
-
-function fieldsFor(type, school) {
-  const uni = school.kind === "university", w = words(school.kind);
-  const name = T("name", "Student's name"), no = T("no", "Student number", half);
-  const cls = T("cls", w.Class, half), year = T("year", "School year", half);
-  const gender = T("gender", "Gender", { ...half, type: "select", options: [["f", "Female"], ["m", "Male"]] });
-  const dob = T("dob", "Date of birth", { ...half, type: "date" });
-  const marks = (uni ? UNI_COLS : HIGH_COLS).filter((c) => c.slot).map((c) => T("m" + c.slot, uni ? c.short : c.slot === 4 ? "Exam 1" : c.slot === 8 ? "Exam 2" : c.short, { type: "mark", size: "quarter", title: c.label }));
-  const credits = T("credits", "Credits", { type: "money", size: "quarter" });
-  const rows = (k, label, item, add, fields) => T(k, label, { type: "rows", item, add, fields });
-  const exam = T("exam", "Name of the exam", { placeholder: "First semester exam" });
-  const papers = (full) => rows("papers", "Papers", "Paper", "Add a paper", [T("what", w.Subject), T("day", "Day", { type: "date" }), T("starts", "Starts", { ...half, type: "time" }), T("ends", "Ends", { ...half, type: "time" }), ...(full ? [T("room", "Room", half), T("invigilator", "Invigilator", half)] : [])]);
-  const names = T("names", "Names, one on each line", { type: "textarea", rows: 8, hint: "To add a student number, put a comma after the name: Musu Kollie, 26-0142" });
-  const amounts = (k, label, item, add, more = []) => rows(k, label, item, add, [T("name", "What for", half), T("amount", "Amount", { ...half, type: "money" }), ...more]);
-  switch (type) {
-    case "report_card": return [name, no, cls, year, gender, dob, rows("subjects", w.Subjects + " and marks", w.Subject, `Add a ${w.subject}`, [T("name", w.Subject), ...(uni ? [credits] : []), ...marks]),
-      T("p", "Days present", { size: "quarter", type: "money" }), T("a", "Days absent", { size: "quarter", type: "money" }), T("l", "Times late", { size: "quarter", type: "money" })];
-    case "transcript": return [name, no, gender, dob, T("admitted", "Date admitted", { ...half, type: "date" }), rows("years", "School years", "Year", "Add another year", [T("cls", w.Class, half), T("year", "School year", half),
-      rows("subjects", w.Subjects, w.Subject, `Add a ${w.subject}`, [T("name", w.Subject), ...(uni ? [credits, T("m1", "Mark", { type: "mark", size: "quarter" })] : [T("m1", "Sem 1", { type: "mark", size: "quarter" }), T("m2", "Sem 2", { type: "mark", size: "quarter" })])])])];
-    case "id_card": return [T("photo", "Photo", { type: "photo" }), name, no, cls, year, T("phone", "Emergency phone", { ...half, type: "tel" })];
-    case "enrollment": return [name, no, dob, cls, year, gender];
-    case "admission": return [name, no, cls, year, T("guardian", "Parent or guardian")];
-    case "transfer": case "testimonial": return [name, no, cls, ...(type === "transfer" ? [year] : []), T("admitted", "Date they joined the school", { ...half, type: "date" }), gender,
-      ...(type === "testimonial" ? [T("remark", "What to say about the student", { type: "textarea", placeholder: "is hardworking, respectful and of good character" })] : [])];
-    case "completion": return [name, T("programme", "What was completed", { placeholder: "Senior High School" }), T("date", "Date of completion", { type: "date" })];
-    case "fee_statement": return [name, no, cls, year, amounts("billed", "Billed", "Charge", "Add a charge"),
-      rows("paid", "Payments", "Payment", "Add a payment", [T("date", "Date", { ...half, type: "date" }), T("amount", "Amount", { ...half, type: "money" }), T("receipt", "Receipt number", half), T("method", "Paid by", { ...half, placeholder: "Cash" })])];
-    case "clearance": return [name, no, cls, year];
-    case "class_list": return [cls, year, names];
-    case "timetable": return [cls, year, rows("slots", "Lessons", "Lesson", "Add a lesson", [T("dow", "Day", { ...half, type: "select", options: DAYS.map((d, i) => [String(i + 1), d]) }), T("what", w.Subject, half), T("starts", "Starts", { ...half, type: "time" }), T("ends", "Ends", { ...half, type: "time" })])];
-    case "notice": return [T("subject", "Subject of the letter"), T("cls", `Which ${w.class}`), T("body", "Your message", { type: "textarea", rows: 8 })];
-    case "receipt": return [T("name", "Received from"), no, T("date", "Date", { ...half, type: "date" }), T("amount", "Amount", { ...half, type: "money" }), T("method", "Paid by", { ...half, placeholder: "Cash" }), T("reference", "Reference", half), T("note", "What it is for", { ...half, placeholder: "School fees" }), T("balance", "Balance still owed", { ...half, type: "money" }), T("by", "Received by", half)];
-    case "payslip": return [T("name", "Staff member's name"), T("title", "Position", half), T("department", "Department", half), T("no", "Employee number", half), T("month", "Pay month", { ...half, type: "month" }), T("gross", "Gross pay", { ...half, type: "money" }), T("deductions", "Deductions", { ...half, type: "money" }), T("note", "What the deductions are for", half), T("date", "Paid on", { ...half, type: "date" })];
-    case "exam_card": return [exam, T("photo", "Photo", { type: "photo" }), name, no, cls, T("room", "Room", { size: "quarter" }), T("seat", "Seat", { size: "quarter" }), papers(false)];
-    case "exam_timetable": return [exam, cls, year, papers(true), T("rules", "Exam rules, one on each line", { type: "textarea", rows: 3 })];
-    case "seating_list": return [exam, T("room", "Room", half), T("seats", "Seats in the room", { ...half, type: "money" }), cls, names];
-    default: return [];
-  }
-}
 
 /** What a new paper starts with: today's date where one is always needed, and empty rows ready to type in. */
 function startFor(type, school, yearName) {
@@ -72,12 +30,17 @@ function startFor(type, school, yearName) {
   if (type === "report_card") v.subjects = subjects();
   if (type === "transcript") v.years = [{ year: yearName || "", subjects: subjects() }];
   if (type === "fee_statement") { v.billed = [{ name: "Tuition" }, {}]; v.paid = [{}]; }
-  if (type === "timetable") v.slots = [{ dow: "1" }, { dow: "1" }, { dow: "1" }];
+  if (type === "timetable") v.slots = [1, 2, 3, 4, 5].flatMap((dow) => [{ dow }, { dow }]);
+  if (type === "class_list") v.people = empties(20);
+  if (type === "seating_list") v.people = empties(15);
   if (type === "receipt" || type === "payslip") v.date = today();
   if (type === "payslip") v.month = today().slice(0, 7);
   if (type === "exam_card" || type === "exam_timetable") v.papers = [{}, {}, {}];
   return v;
 }
+
+/** In a seating list the class typed on one line carries on down until another is typed. */
+const classAt = (people, i) => { for (let k = i; k >= 0; k--) if (text(people[k].cls)) return text(people[k].cls); return ""; };
 
 /** What was typed → a page docs.jsx can draw. */
 function pageFrom(type, v, school) {
@@ -85,7 +48,9 @@ function pageFrom(type, v, school) {
   const st = { id: "w", class_id: "w", name: or(v.name), student_no: or(v.no, SHORT), gender: v.gender || "", dob: v.dob || "", admitted_on: v.admitted || SHORT, status: "active", guardian: text(v.guardian), guardian_phone: text(v.phone) };
   const cls = { id: "w", name: or(v.cls, SHORT), year: or(v.year, SHORT) };
   const subject = (r, i) => ({ id: "s" + i, name: or(r.name), credits: num(r.credits) || 1 });
-  const people = lines(v.names).map((l, i) => { const [name, ...no] = l.split(","); return { id: "p" + i, name: name.trim(), student_no: no.join(",").trim(), gender: "" }; });
+  // Every line on the sheet is printed, so the empty ones can be filled in with a pen.
+  const people = (v.people || []).map((r, i) => ({ id: "p" + i, name: text(r.name), student_no: text(r.no), gender: r.gender || "" }));
+  const count = people.filter((x) => x.name).length;
   const papers = (v.papers || []).map((p, i) => ({ id: "x" + i, class_id: "w", day: p.day || SHORT, starts: p.starts || "", ends: p.ends || "", what: or(p.what), room: text(p.room), invigilator: text(p.invigilator) }));
   const exam = { name: or(v.exam, "Examination"), starts: null, ends: null, rules: text(v.rules) };
   const page = { type, st, cls, d: {}, extra: {}, written: PROOF.includes(type) };
@@ -119,103 +84,307 @@ function pageFrom(type, v, school) {
       page.d = { year: cls.year, sum: { lines: billed, adj: [], billed: none ? SHORT : sum(billed), paid, paidSum: paid.length ? sum(paid) : none ? SHORT : 0, balance: none ? SHORT : Math.round((sum(billed) - sum(paid)) * 100) / 100 } };
       break;
     }
-    case "class_list": page.d.blank = !people.length; page.d.students = people.length ? people : Array.from({ length: 20 }, (_, i) => ({ id: "e" + i, name: "", student_no: "" })); break;
-    case "timetable": page.d = { subjects: [], slots: (v.slots || []).map((s, i) => ({ id: "t" + i, dow: Number(s.dow || 1), starts: s.starts || "_____", ends: s.ends || "_____", label: or(s.what) })).sort((a, b) => (/\d/.test(a.starts) && /\d/.test(b.starts) ? a.starts.localeCompare(b.starts) : 0)) }; break;
+    case "class_list": page.d = { blank: !count, count, students: people }; break;
+    case "timetable": page.d = { subjects: [], slots: (v.slots || []).map((s, i) => ({ id: "t" + i, dow: Number(s.dow || 1), starts: s.starts || "_____", ends: s.ends || "_____", label: or(s.what) })) }; break;
     case "receipt": page.d = { payment: { receipt_no: SHORT, paid_on: v.date || SHORT, amount: text(v.amount) ? num(v.amount) : SHORT, method: or(v.method, "Cash"), reference: text(v.reference), note: or(v.note, "School fees"), voided: false }, student: st, year: "", balance: text(v.balance) ? num(v.balance) : null, by: text(v.by) }; break;
     case "payslip": page.d = { slip: { month: (/^\d{4}-\d{2}$/.test(v.month || "") ? v.month : today().slice(0, 7)) + "-01", ...(text(v.gross) ? { gross: num(v.gross), deductions: num(v.deductions) } : { gross: SHORT, deductions: text(v.deductions) ? num(v.deductions) : SHORT, net: SHORT }), note: text(v.note), paid_on: v.date || SHORT }, staff: { name: st.name, title: text(v.title), department: text(v.department), employee_no: text(v.no) } }; break;
     case "exam_card": page.d = { exam, papers, photos: { w: v.photo }, seats: text(v.room) || text(v.seat) ? { w: { room: or(v.room, "Room"), seat: or(v.seat, "___") } } : {} }; break;
     case "exam_timetable": page.d = { exam, papers }; break;
-    case "seating_list": page.d = { exam, blank: !people.length, room: { name: or(v.room), seats: num(v.seats) || people.length, list: (people.length ? people : Array.from({ length: 15 }, (_, i) => ({ id: "e" + i, name: "" }))).map((s, i) => ({ student: s, seat: i + 1, className: text(v.cls) })) } }; break;
+    case "seating_list": page.d = { exam, blank: !count, count, room: { name: or(v.room), list: people.map((x, i) => ({ student: x, seat: i + 1, className: x.name ? classAt(v.people, i) : "" })) } }; break;
     default: break;
   }
   if (LETTERS.includes(type) && v.words != null) page.extra.words = v.words;
   return page;
 }
 
-/** The typed paper for one template: [values, setValues, page, clear]. Kept until this browser tab closes, so stepping
- *  away or reloading doesn't lose the typing. Signing out wipes it (forgetAll in db.js). */
-export function useWriting(type, school, yearName) {
-  const key = `ns.write.${school.id}.${type}`;
-  const [v, setV] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)) || startFor(type, school, yearName); } catch { return startFor(type, school, yearName); } });
-  const touched = useRef(false);
-  useEffect(() => { if (touched.current) try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* full or private mode: still works until the page closes */ } }, [key, v]);
-  const change = (next) => { touched.current = true; setV(next); };
-  const clear = () => { touched.current = false; try { sessionStorage.removeItem(key); } catch { /* ignore */ } setV(startFor(type, school, yearName)); };
-  return [v, change, pageFrom(type, v, school), clear];
+// ── Spots ──
+// Every spot carries data-w, the words it stands for, so a whole letter can be read back off the sheet.
+const caretToEnd = (el) => {
+  if (!el.isContentEditable) return;
+  const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+};
+const focusSpot = (el) => { if (!el) return; el.focus({ preventScroll: true }); caretToEnd(el); };
+
+/** Words typed in the middle of a line, a table cell or a title: it grows and wraps like the printed words do. */
+function Say({ value = "", onChange, label, ph = label, kind, row, cell, low, onLines }) {
+  const ref = useRef(null);
+  const t = String(value ?? "");
+  const bad = kind === "mark" ? parseScore(t) === undefined && "0 to 100" : kind === "money" && text(t) && !/^\d[\d,]*(\.\d*)?$/.test(text(t)) && "Numbers only";
+  useLayoutEffect(() => { if (ref.current.textContent !== t) ref.current.textContent = t; }, [t]);
+  useEffect(() => { // "Next" on a phone keyboard moves on instead of breaking the line
+    const el = ref.current;
+    const stop = (e) => { if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") { e.preventDefault(); el.dispatchEvent(new CustomEvent("spot:next", { bubbles: true })); } };
+    el.addEventListener("beforeinput", stop);
+    return () => el.removeEventListener("beforeinput", stop);
+  }, []);
+  const paste = (e) => {
+    e.preventDefault();
+    const got = e.clipboardData.getData("text/plain").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    if (onLines && got.length > 1) onLines(got); else document.execCommand("insertText", false, got.join(" "));
+  };
+  return <span ref={ref} className={"w" + (cell ? " is-cell" : "") + (low ? " is-low" : "")} role="textbox" contentEditable suppressContentEditableWarning tabIndex={0} spellCheck={!kind} data-spot="" data-w={text(t)} data-ph={ph} data-row={row} data-bad={bad || undefined} aria-label={label} aria-invalid={Boolean(bad)}
+    inputMode={kind === "mark" ? "numeric" : kind === "money" ? "decimal" : kind === "tel" ? "tel" : undefined} enterKeyHint="next" onPaste={paste} onDrop={(e) => e.preventDefault()} onInput={(e) => onChange(e.currentTarget.textContent)} />;
 }
 
-function Input({ f, value, onChange }) {
-  const [err, setErr] = useState("");
-  const common = { value: value ?? "", placeholder: f.placeholder, title: f.title, onChange: (e) => onChange(e.target.value) };
-  if (f.type === "textarea") return <Field label={f.label} hint={f.hint}><textarea rows={f.rows || 3} {...common} /></Field>;
-  if (f.type === "select") return <Field label={f.label} size={f.size}><select {...common}><option value="">Choose…</option>{f.options.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></Field>;
-  if (f.type === "photo") {
-    const pick = async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { onChange(await shrinkImage(file, 480, 0.8)); setErr(""); } catch (e2) { setErr(e2.message); } };
-    return (
-      <div>
-        <Field label={f.label} hint={value ? "Added. Pick another to change it." : undefined}><input type="file" accept="image/*" onChange={pick} /></Field>
-        {value ? <button type="button" className="link" onClick={() => onChange("")}>Remove photo</button> : null}
-        {err ? <p className="err" role="alert">{err}</p> : null}
-      </div>
-    );
-  }
-  const bad = f.type === "mark" ? parseScore(value ?? "") === undefined : f.type === "money" ? Boolean(text(value)) && !/^\d[\d,]*(\.\d*)?$/.test(text(value)) : false;
-  const typed = f.type === "mark" || f.type === "money";
+/** A longer piece, over several lines: the body of a letter, the exam rules. */
+function Tell({ value = "", onChange, label, ph = label }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => { const el = ref.current; el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; });
+  return <textarea ref={ref} className="w is-long" rows={1} data-spot="" data-w={text(value)} aria-label={label} placeholder={ph} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** A date, a time or a choice: the phone's own picker, laid invisibly over the words. */
+function Pick({ value, onChange, label, ph = label, type, options, show, row, cell }) {
+  const said = value ? show(value) : "";
+  const open = (e) => { try { e.currentTarget.showPicker?.(); } catch { /* the phone opens it by itself */ } };
+  const common = { "data-spot": "", "data-row": row, "aria-label": label, value: value || "", onChange: (e) => onChange(e.target.value) };
   return (
-    <Field label={f.label} size={f.size} hint={bad ? (f.type === "mark" ? "0 to 100" : "Numbers only") : f.hint}>
-      <input type={typed ? "text" : f.type || "text"} inputMode={f.type === "mark" ? "numeric" : f.type === "money" ? "decimal" : undefined} aria-invalid={bad || undefined} autoComplete="off" {...common} />
-    </Field>
+    <span className={"w is-pick" + (cell ? " is-cell" : "")} data-w={said}>{said || <i>{ph}</i>}
+      {options ? <select {...common}><option value="">{ph}</option>{options.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select> : <input type={type} onClick={open} {...common} />}
+    </span>
   );
 }
 
-/** Boxes for a list of fields; a "rows" field repeats its own boxes, with buttons to add and remove. */
-function Boxes({ fields, value, onChange }) {
-  return fields.map((f) => {
-    if (f.type !== "rows") return <Input key={f.k} f={f} value={value[f.k]} onChange={(x) => onChange({ ...value, [f.k]: x })} />;
-    const rows = value[f.k] || [];
-    const put = (next) => onChange({ ...value, [f.k]: next });
-    return (
-      <fieldset key={f.k} className="wrows">
-        <legend>{f.label}</legend>
-        {rows.map((r, i) => (
-          <div key={i} className="wrow form" role="group" aria-label={`${f.item} ${i + 1}`}>
-            <div className="wrow-h"><b>{f.item} {i + 1}</b><button type="button" className="link" aria-label={`Remove ${f.item.toLowerCase()} ${i + 1}`} onClick={() => put(rows.filter((_, k) => k !== i))}>Remove</button></div>
-            <Boxes fields={f.fields} value={r} onChange={(x) => put(rows.map((o, k) => (k === i ? x : o)))} />
-          </div>
-        ))}
-        <button type="button" className="btn" onClick={() => put([...rows, f.fields.some((x) => x.type === "rows") ? { subjects: [{}, {}, {}] } : { dow: rows.at(-1)?.dow }])}>{f.add}</button>
-      </fieldset>
-    );
-  });
+function PhotoSpot({ value, onChange }) {
+  const [err, setErr] = useState("");
+  const pick = async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { onChange(await shrinkImage(file, 480, 0.8)); setErr(""); } catch (e2) { setErr(e2.message); } };
+  return <span className="idcard-p w is-photo" data-w="">{value ? <img src={value} alt="" /> : <i>{err || "Tap to add a photo"}</i>}<input type="file" accept="image/*" aria-label="Photo" data-spot="" data-row={value ? "photo" : undefined} onChange={pick} /></span>;
 }
 
-/** The form under the live paper. `paperRef` is the drawn paper: its own wording is the starting point for a rewrite. */
-export function Writer({ type, school, design, v, setV, page, clear, formRef, paperRef }) {
-  const [job, setJob] = useState(null);
+// ── Finding a place in what was typed: "subjects.2" is the third subject, "years.0.subjects.2" the third in the first year. ──
+const change = (o, path, fn) => {
+  if (!path.length) return fn(o);
+  const [k, ...rest] = path, next = Array.isArray(o) ? o.slice() : { ...o };
+  next[k] = change(next[k], rest, fn);
+  return next;
+};
+const without = (v, row) => { const path = row.split("."), i = Number(path.pop()); return change(v, path, (xs) => xs.filter((_, k) => k !== i)); };
+
+/** The page from pageFrom with a spot in every place that can be typed. */
+function spotsPage(type, v, set, school, page, actions) {
+  const uni = school.kind === "university", w = words(school.kind);
+  const put = (path, x) => set((o) => change(o, path, () => x));
+  // Makers of spots for one place: top("name", …) for the paper itself, or a line of a list.
+  const at = (path, from, row) => ({
+    say: (k, label, more) => <Say label={label} value={from[k]} onChange={(x) => put([...path, k], x)} row={row} {...more} />,
+    pick: (k, label, more) => <Pick label={label} value={from[k]} onChange={(x) => put([...path, k], x)} row={row} {...more} />,
+    date: (k, label, more) => <Pick label={label} type="date" show={longDate} value={from[k]} onChange={(x) => put([...path, k], x)} row={row} {...more} />,
+    time: (k, label) => <Pick label={label} type="time" show={(x) => x} value={from[k]} onChange={(x) => put([...path, k], x)} row={row} />,
+  });
+  const top = at([], v);
+  const line = (path, i) => { const full = [...path, i]; return at(full, full.reduce((o, k) => o[k], v), full.join(".")); };
+  const add = (path, label, rows = [{}]) => <button type="button" className="w-add" onClick={() => actions.add(path, rows)}>+ {label}</button>;
+  const cell = { cell: true }, mk = { cell: true, kind: "mark", ph: "" }, cash = { kind: "money", ph: "0.00" };
+  const low = (x) => mark(x) != null && mark(x) < school.pass_mark;
+  const more = (k, label) => <Tell label={label} value={v[k]} onChange={(x) => put([k], x)} />;
+
+  const name = top.say("name", "Student's name"), no = top.say("no", "Number"), cls = { ...page.cls, name: top.say("cls", w.Class), year: top.say("year", "School year") };
+  const SEX = [["f", "Female"], ["m", "Male"]], sexOf = (x) => SEX.find(([id]) => id === x)?.[1];
+  const st = {
+    ...page.st, name, student_no: no, dob: top.date("dob", "Date of birth"), admitted_on: top.date("admitted", type === "transcript" ? "Date admitted" : "Date they joined"),
+    guardian: top.say("guardian", "Parent or guardian"), guardian_phone: top.say("phone", "Emergency phone", { kind: "tel", ph: "Phone" }),
+    sex: top.pick("gender", "Gender", { options: SEX, show: sexOf }), first: text(v.name).split(/\s+/)[0] || SHORT,
+    pronoun: (word) => <Pick label="Boy or girl" value={v.gender || "none"} options={SEX} show={() => word} onChange={(x) => put(["gender"], x === "none" ? "" : x)} />,
+  };
+  const exam = { ...page.d.exam, name: top.say("exam", "Name of the exam"), rules: type === "exam_timetable" ? more("rules", "Exam rules, one on each line") : "" };
+  const papers = () => (v.papers || []).map((_, i) => { const r = line(["papers"], i); return { ...page.d.papers[i], day: r.date("day", "Day"), starts: r.time("starts", "Starts"), ends: r.time("ends", "Ends"), what: r.say("what", w.Subject), room: r.say("room", "Room", cell), invigilator: r.say("invigilator", "Invigilator", cell) }; });
+  const p = { ...page, st, cls, d: { ...page.d }, extra: { ...page.extra } }, d = p.d;
+  const people = () => (v.people || []).map((x, i) => {
+    const r = line(["people"], i);
+    return { ...x, id: "p" + i, name: r.say("name", `Name ${i + 1}`, { cell: true, ph: i ? "" : "Tap and type a name", onLines: (got) => actions.names(i, got) }), student_no: r.say("no", `Number ${i + 1}`, { cell: true, ph: "" }), gender: r.pick("gender", `Sex ${i + 1}`, { cell: true, ph: "", options: SEX, show: (g) => g.toUpperCase() }) };
+  });
+  switch (type) {
+    case "report_card":
+      d.groups = page.d.groups.map((g) => ({ ...g, rows: g.rows.map((row, i) => {
+        const r = line(["subjects"], i), cells = { credits: r.say("credits", "Credits", { cell: true, kind: "money", ph: "" }) };
+        row.arr.forEach((_, k) => { const m = "m" + (k + 1); cells[k + 1] = r.say(m, `${text(v.subjects[i].name) || w.Subject}, ${uni ? ["coursework", "midterm", "final exam"][k] : ["1st period", "2nd period", "3rd period", "1st exam", "4th period", "5th period", "6th period", "2nd exam"][k]}`, { ...mk, low: low(v.subjects[i][m]) }); });
+        return { ...row, cells, subject: { ...row.subject, name: r.say("name", w.Subject, cell) } };
+      }) }));
+      d.more = add(["subjects"], `Add a ${w.subject}`, [uni ? { credits: "3" } : {}]);
+      d.days = { p: top.say("p", "Days present", { kind: "money", ph: "0" }), a: top.say("a", "Days absent", { kind: "money", ph: "0" }), l: top.say("l", "Times late", { kind: "money", ph: "0" }) };
+      break;
+    case "transcript":
+      d.groups = page.d.groups.map((g, n) => {
+        const y = page.d.groups.length - 1 - n, r = line(["years"], y); // printed last one first
+        return { ...g, name: r.say("cls", w.Class), year: r.say("year", "School year"), more: add(["years", y, "subjects"], `Add a ${w.subject}`, [uni ? { credits: "3" } : {}]), rows: g.rows.map((row, i) => {
+          const c = line(["years", y, "subjects"], i), src = v.years[y].subjects[i], about = text(src.name) || w.Subject;
+          return { ...row, subject: { ...row.subject, name: c.say("name", w.Subject, cell) }, cells: uni ? { credits: c.say("credits", "Credits", { cell: true, kind: "money", ph: "" }), year: c.say("m1", about + ", mark", { ...mk, low: low(src.m1) }) }
+            : { s1: c.say("m1", about + ", semester 1", { ...mk, low: low(src.m1) }), s2: c.say("m2", about + ", semester 2", { ...mk, low: low(src.m2) }) } };
+        }) };
+      });
+      d.more = add(["years"], "Add another year", [{ subjects: (v.years?.at(-1)?.subjects || []).map((x) => ({ name: x.name, ...(uni ? { credits: x.credits } : {}) })) }]);
+      break;
+    case "id_card": d.photo = <PhotoSpot value={v.photo} onChange={(x) => put(["photo"], x)} />; break;
+    case "testimonial": p.extra.remark = top.say("remark", "What to say about the student", { ph: "is hardworking, respectful and of good character" }); break;
+    case "completion": p.extra = { programme: top.say("programme", "What was completed", { ph: uni ? "the prescribed course of study" : "Senior High School" }), date: top.date("date", "Date of completion") }; break;
+    case "notice": p.extra = { subject: top.say("subject", "Subject of the letter"), body: more("body", "Write your message here") }; break;
+    case "fee_statement":
+      d.year = cls.year;
+      d.sum = { ...page.d.sum,
+        lines: (v.billed || []).map((_, i) => { const r = line(["billed"], i); return { name: r.say("name", "What for", cell), amount: r.say("amount", "Amount", cash) }; }),
+        paid: (v.paid || []).map((_, i) => { const r = line(["paid"], i); return { id: "f" + i, paid_on: r.date("date", "Date"), receipt_no: r.say("receipt", "Number"), method: r.say("method", "Paid by", { ph: "Cash" }), amount: r.say("amount", "Amount", cash) }; }) };
+      d.more = { billed: add(["billed"], "Add a charge"), paid: add(["paid"], "Add a payment") };
+      break;
+    case "class_list": d.students = people(); d.more = add(["people"], "Add 5 more lines", empties(5)); break;
+    case "timetable": {
+      const slots = v.slots || [];
+      d.slots = slots.map((s, i) => { const r = line(["slots"], i); return { ...page.d.slots[i], starts: r.time("starts", "Starts"), ends: r.time("ends", "Ends"), label: r.say("what", w.Subject, cell), more: add(["slots"], `Add a lesson on ${DAYS[s.dow - 1]}`, [{ dow: s.dow }]) }; });
+      const left = DAYS.map((n, i) => [n, i + 1]).filter(([, dow]) => !slots.some((s) => Number(s.dow) === dow));
+      d.more = <p className="w-days">{left.map(([n, dow]) => <span key={dow}>{add(["slots"], `Add ${n}`, [{ dow }, { dow }])}</span>)}</p>;
+      break;
+    }
+    case "receipt":
+      p.d = { ...d, student: st, balance: top.say("balance", "Balance still owed", cash), by: top.say("by", "Name"),
+        payment: { ...d.payment, paid_on: top.date("date", "Date"), amount: top.say("amount", "Amount received", cash), method: top.say("method", "Paid by", { ph: "Cash" }), reference: top.say("reference", "Reference"), note: top.say("note", "What it is for", { ph: "School fees" }) } };
+      break;
+    case "payslip":
+      p.d = { staff: { name: top.say("name", "Staff member's name"), title: top.say("title", "Position"), department: top.say("department", "Department"), employee_no: no },
+        slip: { month: top.pick("month", "Pay month", { type: "month", show: (m) => (/^\d{4}-\d{2}$/.test(m) ? new Date(m + "-01T12:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" }) : m) }), paid_on: top.date("date", "Paid on"), gross: top.say("gross", "Gross pay", cash), deductions: top.say("deductions", "Deductions", cash), note: top.say("note", "What for"),
+          net: page.d.slip.net ?? page.d.slip.gross - page.d.slip.deductions } };
+      break;
+    case "exam_card":
+      p.d = { exam, papers: papers(), photos: { w: <PhotoSpot value={v.photo} onChange={(x) => put(["photo"], x)} /> }, seats: { w: { room: top.say("room", "Room"), seat: top.say("seat", "Seat", { ph: "No." }) } }, more: add(["papers"], "Add a paper") };
+      break;
+    case "exam_timetable": p.d = { exam, papers: papers(), more: add(["papers"], "Add a paper") }; break;
+    case "seating_list":
+      p.d = { ...d, exam, more: add(["people"], "Add 5 more seats", empties(5)), room: { name: top.say("room", "Room"),
+        list: people().map((student, i) => ({ student, seat: i + 1, className: line(["people"], i).say("cls", `${w.Class} ${i + 1}`, { cell: true, ph: text(v.people[i].name) ? classAt(v.people, i) : "" }) })) } };
+      break;
+    default: break;
+  }
+  if (LETTERS.includes(type)) {
+    const own = v.words != null;
+    p.extra.words = own ? more("words", "The letter") : undefined;
+    p.extra.more = <button type="button" className="w-add" onClick={own ? () => put(["words"], null) : actions.reword}>{own ? "Go back to the standard wording" : "Change the wording of this letter"}</button>;
+  }
+  return p;
+}
+
+/** What was typed on one kind of paper: [values, setValues, clear]. Kept until this browser tab closes, so stepping
+ *  away or reloading doesn't lose the typing. Signing out wipes it (forgetAll in db.js). */
+export function useWriting(type, school, yearName) {
+  const key = `ns.write.${school.id}.${type}`;
+  const [v, setV] = useState(() => { const fresh = startFor(type, school, yearName); try { return { ...fresh, ...JSON.parse(sessionStorage.getItem(key)) }; } catch { return fresh; } });
+  const touched = useRef(false);
+  useEffect(() => { if (touched.current) try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* full or private mode: still works until the page closes */ } }, [key, v]);
+  const set = (next) => { touched.current = true; setV(next); };
+  const clear = () => { touched.current = false; try { sessionStorage.removeItem(key); } catch { /* ignore */ } setV(startFor(type, school, yearName)); };
+  return [v, set, clear];
+}
+
+// How big a paper is drawn while typing, so its small print can be read and tapped on a phone.
+const READABLE = { id_card: 1.7, exam_card: 1.25 };
+const hold = (e) => e.preventDefault(); // tapping a button in the bar must not close the keyboard
+
+/**
+ * The paper itself, ready to type on. The whole page shows first; tapping it comes in close and puts the cursor in the
+ * nearest spot. The bar on top says which spot this is and moves to the next one.
+ */
+export function WritePaper({ type, school, page: look, v, set, clear }) {
+  const page = { ...pageFrom(type, v, school), ...look };
+  const [w, h] = sizeOf(type, look.design);
+  const outer = useRef(null), paper = useRef(null), aim = useRef(null);
+  const [avail, setAvail] = useState(0);
+  const [tall, setTall] = useState(h);
+  const [near, setNear] = useState(false);
+  const [on, setOn] = useState(null); // the spot being typed in: { el, label, row }
+  const [undo, setUndo] = useState(null);
   const [sure, setSure] = useState(false);
-  const isLetter = LETTERS.includes(type);
+  const [job, setJob] = useState(null);
+  const big = READABLE[type] || 1.05;
+  const fit = Math.min((avail || 1) / w, big);
+  const scale = near ? big : fit;
   const official = DOC_TYPES.find((t) => t.id === type)?.official;
-  const rewrite = () => setV({ ...v, words: [...(paperRef.current?.querySelectorAll(".doc-body p:not(.doc-date)") || [])].map((p) => p.textContent).join("\n\n") });
+
+  useLayoutEffect(() => {
+    const measure = () => { setAvail(outer.current.clientWidth); setTall(paper.current.offsetHeight); };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(outer.current); ro.observe(paper.current);
+    return () => ro.disconnect();
+  }, [w]);
+  // After coming in close, bring the spot (or the place that was tapped) to the middle.
+  useLayoutEffect(() => {
+    const a = aim.current; aim.current = null;
+    if (!a) return;
+    if (a.el) a.el.scrollIntoView({ block: "center", inline: a.el.getBoundingClientRect().width > outer.current.clientWidth - 40 ? "start" : "center" });
+    else { outer.current.scrollLeft = a.x * scale - outer.current.clientWidth / 2; window.scrollBy(0, a.y * (scale - a.from)); }
+  });
+
+  const spots = () => [...paper.current.querySelectorAll("[data-spot]")];
+  const step = (n) => { const all = spots(), i = all.indexOf(on?.el); focusSpot(all[i < 0 ? 0 : Math.min(all.length - 1, Math.max(0, i + n))]); };
+  function focused(e) {
+    const el = e.target.closest?.("[data-spot]");
+    if (!el) return;
+    setOn({ el, label: el.getAttribute("aria-label"), row: el.dataset.row }); setUndo(null);
+    if (!near && fit < big * 0.85) { aim.current = { el }; setNear(true); } else if (near) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function tapped(e) {
+    if (e.target.closest("[data-spot], button, a")) return;
+    let best = null, dist = near ? 28 : 60;
+    for (const el of spots()) {
+      const b = el.getBoundingClientRect();
+      const far = Math.hypot(Math.max(b.left - e.clientX, 0, e.clientX - b.right), Math.max(b.top - e.clientY, 0, e.clientY - b.bottom));
+      if (far < dist) { dist = far; best = el; }
+    }
+    if (best) return focusSpot(best);
+    if (near || fit >= big * 0.85) return;
+    const b = paper.current.getBoundingClientRect();
+    aim.current = { x: (e.clientX - b.left) / fit, y: (e.clientY - b.top) / fit, from: fit }; setNear(true);
+  }
+  const actions = {
+    add: (path, rows) => {
+      const n = path.reduce((o, k) => o?.[k], v)?.length || 0;
+      flushSync(() => set((o) => change(o, path, (xs = []) => [...xs, ...rows])));
+      focusSpot(paper.current.querySelector(`[data-row="${[...path, n].join(".")}"]`));
+    },
+    // A list pasted into one name fills the lines below it, one name on each.
+    names: (i, got) => set((o) => { const people = o.people.slice(); got.forEach((g, k) => { const [name, ...no] = g.split(/[,\t]/); people[i + k] = { ...people[i + k], name: name.trim(), ...(no.length ? { no: no.join(" ").trim() } : {}) }; }); return { ...o, people }; }),
+    reword: () => {
+      const body = paper.current.querySelector(".doc-body").cloneNode(true);
+      body.querySelectorAll("[data-w]").forEach((x) => x.replaceWith(x.dataset.w || SHORT));
+      set((o) => ({ ...o, words: [...body.querySelectorAll("p:not(.doc-date)")].map((x) => x.textContent).join("\n\n") }));
+    },
+  };
+  function remove() {
+    setUndo(v); setOn(null); document.activeElement?.blur?.();
+    set(on.row === "photo" ? { ...v, photo: "" } : without(v, on.row));
+  }
+  const away = () => { document.activeElement?.blur?.(); setOn(null); setNear(false); outer.current.scrollIntoView({ block: "start" }); };
+
+  // The phone keyboard's "next" key comes up from the spots as this event.
+  const stepRef = useRef(step); stepRef.current = step;
+  useEffect(() => { const el = paper.current, next = () => stepRef.current(1); el.addEventListener("spot:next", next); return () => el.removeEventListener("spot:next", next); }, []);
+
   return (
     <>
-      <h2 className="sec-h">Write on it <span>Anything you leave empty prints as a blank or a line</span></h2>
-      {type === "receipt" ? <p className="note warn gap-bottom">A receipt typed here is not recorded in Fees and gets no receipt number. To record a payment, use <a href="#/fees/payments">Fees › Payments</a>.</p> : null}
-      <form className="form" ref={formRef} onSubmit={(e) => { e.preventDefault(); setJob({ id: Date.now(), page: { ...page, design } }); }}>
-        <Boxes fields={fieldsFor(type, school)} value={v} onChange={setV} />
-        {isLetter ? (v.words != null ? (
-          <div>
-            <Field label="The letter, in your own words" hint="Change anything. The boxes above no longer change the letter."><textarea rows={12} value={v.words} onChange={(e) => setV({ ...v, words: e.target.value })} /></Field>
-            <button type="button" className="link" onClick={() => setV({ ...v, words: null })}>Go back to the standard wording</button>
+      <div className="wbar" role="toolbar" aria-label="Writing on this paper">
+        {on ? (
+          <>
+            <button type="button" aria-label="Back to the spot before" onMouseDown={hold} onClick={() => step(-1)}>‹</button>
+            <button type="button" aria-label="Go to the next spot" onMouseDown={hold} onClick={() => step(1)}>›</button>
+          </>
+        ) : null}
+        <span className="wbar-t" role="status">{undo ? "Removed." : on ? on.label : "Tap the paper and type"}</span>
+        {undo ? <button type="button" onClick={() => { set(undo); setUndo(null); }}>Undo</button> : on?.row ? <button type="button" onMouseDown={hold} onClick={remove}>{on.row === "photo" ? "Remove photo" : /^years\.\d+$/.test(on.row) ? "Remove year" : "Remove"}</button> : null}
+        {near ? <button type="button" aria-label="Whole page" onClick={away}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3" /></svg></button> : null}
+      </div>
+      <div className={"wdesk" + (isCard(type) ? " is-card" : "")}>
+        <div ref={outer} className="wdesk-in" onClick={tapped} onFocus={focused}>
+          <div className="wsize" style={{ width: w * scale, height: tall * scale }}>
+            <div ref={paper} className="wpaper" style={{ width: w, transform: `scale(${scale})` }}><DocPage school={school} page={{ ...spotsPage(type, v, set, school, page, actions), ...look }} /></div>
           </div>
-        ) : <button type="button" className="btn" onClick={rewrite}>Change the wording of the letter</button>) : null}
-        <div className="actions">
-          <button className="btn pri">Print or save as PDF</button>
-          <button type="button" className="btn" onClick={() => paperRef.current?.scrollIntoView({ block: "center" })}>See the paper</button>
         </div>
-        {sure ? <div className="actions"><button type="button" className="btn bad" onClick={() => { clear(); setSure(false); }}>Yes, clear everything I typed</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></div>
-          : <button type="button" className="link" onClick={() => setSure(true)}>Start again with a blank paper</button>}
-      </form>
-      <p className="note gap-top">What you type stays on this phone until you close the app. It is not saved to the school's records.{official ? " Papers written here have no check code. For one that can be confirmed online, use “From school records”." : ""}</p>
+      </div>
+      <div className="actions">
+        <button type="button" className="btn pri" onClick={() => setJob({ id: Date.now(), page })}>Print or save as PDF</button>
+        {sure ? <><button type="button" className="btn bad" onClick={() => { clear(); setSure(false); away(); }}>Yes, wipe the paper clean</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></>
+          : <button type="button" className="btn" onClick={() => setSure(true)}>Start again</button>}
+      </div>
+      <p className="note">Anything you leave empty prints as a blank to fill in with a pen. What you type stays on this phone until you close the app; it is not saved to the school's records.
+        {type === "receipt" ? <> So this receipt gets no number and is not counted in Fees: to record a payment, use <a href="#/fees/payments">Fees › Payments</a>.</> : official ? " For a paper with a check code that can be confirmed online, use “From school records”." : ""}</p>
       {job ? <PrintJob key={job.id} school={school} pages={[job.page]} /> : null}
     </>
   );

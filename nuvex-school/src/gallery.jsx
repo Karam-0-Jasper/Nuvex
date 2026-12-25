@@ -91,8 +91,8 @@ function sample(type, school, yearName) {
 
 // Natural size of each kind of page in CSS pixels (96 per inch).
 const SIZE = { a4: [794, 1123], wide: [1123, 794], card: [325, 204], excard: [673, 500] };
-const sizeOf = (type, design) => (type === "completion" ? SIZE.wide : type === "id_card" ? (uprightCard(design) ? [SIZE.card[1], SIZE.card[0]] : SIZE.card) : type === "exam_card" ? SIZE.excard : SIZE.a4);
-const isCard = (type) => type === "id_card" || type === "exam_card";
+export const sizeOf = (type, design) => (type === "completion" ? SIZE.wide : type === "id_card" ? (uprightCard(design) ? [SIZE.card[1], SIZE.card[0]] : SIZE.card) : type === "exam_card" ? SIZE.excard : SIZE.a4);
+export const isCard = (type) => type === "id_card" || type === "exam_card";
 
 /**
  * A picture of a template filled in with sample details, as wide as the space it is given. It is drawn only once it
