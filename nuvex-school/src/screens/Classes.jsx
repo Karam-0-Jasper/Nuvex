@@ -274,10 +274,10 @@ function Papers({ cls }) {
         const items = ids.map((id) => list.find((t) => t.id === id)).filter(Boolean);
         return items.length ? (
           <div key={title} className="block"><h2 className="h">{title.replace("class", w.class)}</h2>
-            <ul className="list">{items.map((t) => <Row key={t.id} href={t.href} title={t.name} sub={t.help} right="›" />)}</ul></div>
+            <ul className="list">{items.map((t) => <Row key={t.id} href={`${t.href}/class/${cls.id}`} title={t.name} sub={t.help} right="›" />)}</ul></div>
         ) : null;
       })}
-      <p className="note">To fill one in for {cls.name}, open it, tap “From school records”, then choose {cls.name}.</p>
+      <p className="note">Each one opens ready to fill in for {cls.name}.</p>
     </>
   );
 }

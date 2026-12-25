@@ -59,16 +59,17 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
 }
 
 /** #/documents = all templates, #/documents/c/<category>, #/documents/issued,
- *  #/documents/<template>[/<design>] = pick one of its 15 designs and make it. */
+ *  #/documents/<template>[/<design>] = write on it in any of its designs, /for/<student> or /class/<class> = fill it in for them. */
 export default function Documents({ args = [] }) {
   const { school, role } = useSchool();
   const list = useMemo(() => templatesFor(school, role), [school, role]);
-  const [a, b, studentId] = args; // <type>/<design number>, <type>/for/<student id>, c/<category> or issued
+  const [a, b, c] = args; // <type>/<design number>, <type>/for/<student id>, <type>/class/<class id>, c/<category> or issued
   if (a && a !== "c" && a !== "issued") {
     const t = list.find((x) => x.id === a);
+    const studentId = b === "for" ? c : null, classId = b === "class" ? c : null;
     return (
-      <Page title={t ? t.name : "Template"} sub={t ? t.help : ""} back={b === "for" ? `student/${studentId}` : "documents"}>
-        {t ? <TemplatePage key={args.join("/")} t={t} start={b == null || b === "for" ? null : Number(b)} studentId={b === "for" ? studentId : null} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
+      <Page title={t ? t.name : "Template"} sub={t ? t.help : ""} back={studentId ? `student/${studentId}` : classId ? `class/${classId}/papers` : "documents"}>
+        {t ? <TemplatePage key={args.join("/")} t={t} start={b == null || studentId || classId ? null : Number(b)} studentId={studentId} classId={classId} /> : <Empty>This template doesn't exist, or your role can't use it. <a href="#/documents">See all templates</a></Empty>}
       </Page>
     );
   }
@@ -99,13 +100,13 @@ function AllTemplates({ list, cat }) {
 }
 
 /** One template: type straight on the paper, or have it filled in from the school's records. Its designs sit underneath. */
-function TemplatePage({ t, start, studentId }) {
+function TemplatePage({ t, start, studentId, classId }) {
   const { school, year, can, reloadSchool } = useSchool();
   const saved = designFor(school, t.id);
   const [design, setDesign] = useState(designFor(school, t.id, start));
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
-  const [how, setHow] = useState(studentId ? "records" : "write");
+  const [how, setHow] = useState(studentId || classId ? "records" : "write");
   const [v, set, clear] = useWriting(t.id, school, year?.name);
   const write = how === "write";
   const name = DESIGNS[design].name;
@@ -139,17 +140,17 @@ function TemplatePage({ t, start, studentId }) {
           <p className="note">{`${t.name}s are printed from their own screen, in the school's design (${DESIGNS[saved].name}).`}{design !== saved ? (can("admin") ? ` Tap the button above to switch to ${name}.` : " Only an admin can change it.") : ""}</p>
           <a className="btn pri" href={"#/" + t.go}>Go to {t.go.startsWith("fees") ? "Fees › Payments" : t.go.startsWith("staff") ? "Staff › Payroll" : "Exams"}</a>
         </div>
-      ) : <Maker type={t.id} design={design} studentId={studentId} />}
+      ) : <Maker type={t.id} design={design} studentId={studentId} classId={classId} />}
     </>
   );
 }
 
-function Maker({ type, design, studentId }) {
+function Maker({ type, design, studentId, classId }) {
   const ctx = useSchool();
   const { school, years, year, w } = ctx;
   const classes = useClasses();
   const opts = useMemo(() => classOptions(classes.data, years, year), [classes.data, years, year]);
-  const [clsId, setClsId] = useState("");
+  const [clsId, setClsId] = useState(classId || "");
   const [who, setWho] = useState("all"); // "all" | student id
   const [found, setFound] = useState(null); // student chosen by search
   const [extra, setExtra] = useState({});
