@@ -23,6 +23,12 @@ const MESSAGES = {
   staff_login: "That login is already tied to another staff record.",
   not_a_login: "That login doesn't belong to this school.",
   too_late: "This leave has already started or been decided, so it can't be taken back here. Ask the administrator.",
+  too_many_points: "That is more points than this box is out of.",
+  too_many_boxes: "One period can have at most 30 boxes.",
+  too_many_names: "Add at most 300 names at a time.",
+  too_many_classes: "This school year has too many classes. Ask your administrator to remove the ones not used.",
+  class_needed: "Write the class and the subject first.",
+  subject_taken: "That subject in that class already belongs to another teacher, or already has marks. Ask your administrator to put your name on it.",
   storage_full: "This school has used all its file space. Delete old files, or ask Nuvex for more space.",
 };
 
@@ -36,7 +42,7 @@ export function friendly(e) {
   if (code === "23505") return "That already exists (the number or name is taken).";
   if (code === "23514" || code === "22001") return "One of the fields is too long or not allowed.";
   if (code === "22007" || code === "22008") return "That date is not valid.";
-  if (/Invalid login credentials/i.test(raw)) return "Wrong email or password.";
+  if (/Invalid login credentials/i.test(raw)) return "Wrong email, code or password.";
   if (/already registered/i.test(raw)) return "That email already has a login. Sign in instead.";
   if (/Email not confirmed/i.test(raw)) return "Open the link we emailed you first, then sign in.";
   if (/Password should be/i.test(raw)) return "Use a password of at least 8 characters.";
@@ -76,8 +82,7 @@ export function refresh(...prefixes) {
 }
 export function forgetAll() {
   mem.clear();
-  try { Object.keys(localStorage).filter((k) => k.startsWith(LS) || k.startsWith("ns.out")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
-  try { Object.keys(sessionStorage).filter((k) => k.startsWith("ns.write.")).forEach((k) => sessionStorage.removeItem(k)); } catch { /* ignore */ } // half-written papers (write.jsx)
+  try { Object.keys(localStorage).filter((k) => k.startsWith(LS) || k.startsWith("ns.out") || k.startsWith("ns.write.")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
 }
 
 /** useLoad("students:<class>", () => run(...)) → { data, loading, error, stale, reload } */
@@ -107,15 +112,16 @@ export function useLoad(key, fn, deps = []) {
   return { ...state, reload: load };
 }
 
-// ── Outbox: marks and attendance are saved on the phone first, then sent. Nothing typed is lost offline. ──
+// ── Outbox: marks, gradebook points and attendance are saved on the phone first, then sent. Nothing typed is lost offline. ──
 // op = { t: "score", school_id, student_id, subject_id, period, score|null }
+//    | { t: "pt",    school_id, item_id, subject_id, student_id, points|null }   a box in the gradebook
 //    | { t: "att",   school_id, student_id, class_id, day, status|null }
 const OUT = "ns.out";
 let queue = (() => { try { return JSON.parse(localStorage.getItem(OUT)) || []; } catch { return []; } })();
 const outSubs = new Set();
 let sending = null;
 const saveQueue = () => { try { localStorage.setItem(OUT, JSON.stringify(queue)); } catch { /* ignore */ } outSubs.forEach((f) => f()); };
-const opKey = (o) => (o.t === "score" ? `s|${o.student_id}|${o.subject_id}|${o.period}` : `a|${o.student_id}|${o.day}`);
+const opKey = (o) => (o.t === "pt" ? `p|${o.student_id}|${o.item_id}` : o.t === "score" ? `s|${o.student_id}|${o.subject_id}|${o.period}` : `a|${o.student_id}|${o.day}`);
 
 export function enqueue(ops) {
   const keys = new Set(ops.map(opKey));
@@ -128,11 +134,15 @@ async function sendAll() {
     const batch = queue.slice(0, 200);
     const scores = batch.filter((o) => o.t === "score");
     const atts = batch.filter((o) => o.t === "att");
+    const pts = batch.filter((o) => o.t === "pt");
     const strip = ({ t, ...row }) => row;
     const jobs = [];
     const up = scores.filter((o) => o.score != null).map(strip);
     if (up.length) jobs.push(run(from("scores").upsert(up, { onConflict: "student_id,subject_id,period" })));
     for (const o of scores.filter((o) => o.score == null)) jobs.push(run(from("scores").delete().eq("student_id", o.student_id).eq("subject_id", o.subject_id).eq("period", o.period)));
+    const upP = pts.filter((o) => o.points != null).map(strip);
+    if (upP.length) jobs.push(run(from("grade_marks").upsert(upP, { onConflict: "item_id,student_id" })));
+    for (const o of pts.filter((o) => o.points == null)) jobs.push(run(from("grade_marks").delete().eq("item_id", o.item_id).eq("student_id", o.student_id)));
     const upA = atts.filter((o) => o.status != null).map(strip);
     if (upA.length) jobs.push(run(from("attendance").upsert(upA, { onConflict: "student_id,day" })));
     for (const o of atts.filter((o) => o.status == null)) jobs.push(run(from("attendance").delete().eq("student_id", o.student_id).eq("day", o.day)));
@@ -145,9 +155,10 @@ async function sendAll() {
     // Reload what is on screen before dropping the waiting copies, so marks never blink out of view.
     const schools = [...new Set(batch.map((o) => o.school_id))];
     await refresh(...schools.flatMap((sc) => [
-      ...new Set(scores.map((o) => `${sc}:scores:${o.subject_id}`)),
+      ...new Set([...scores, ...pts].map((o) => `${sc}:scores:${o.subject_id}`)),
+      ...new Set(pts.map((o) => `${sc}:book:${o.subject_id}`)),
       ...(atts.length ? [`${sc}:att:`, `${sc}:stats`] : []),
-      ...(scores.length ? [`${sc}:record:`] : []),
+      ...(scores.length || pts.length ? [`${sc}:record:`] : []),
     ])).catch(() => {});
     queue = queue.filter((o) => !batch.includes(o));
     saveQueue();

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DOC_TYPES, DocPage, docName } from "./docs.jsx";
 import { averages, gpa } from "./grades.js";
+import { isStarted } from "./drafts.js";
 import { colorFor, COLORS, DESIGNS, designFor, paperColors, uprightCard } from "./designs.js";
 
 // What each template is, where tapping it goes, and who may use it.
@@ -150,6 +151,7 @@ export function Card({ school, t, yearName, design, color }) {
     <a className="tcard" href={look.saved ? t.href : `#/documents/${t.id}/${look.design}/${look.color}`}>
       <Pic school={school} type={t.id} yearName={yearName} design={look.design} color={look.color} />
       <b>{t.name}</b>
+      {isStarted(school, t.id) ? <small>Started: tap to carry on</small> : null}
     </a>
   );
 }

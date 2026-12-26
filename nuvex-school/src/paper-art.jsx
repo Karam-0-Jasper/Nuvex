@@ -1,6 +1,6 @@
 // The drawings on printed papers: the school's crest and seal, and what each design draws behind the words.
 // Everything is drawn from the school's own name and the design's colours, so nothing has to be downloaded.
-import { useId } from "react";
+import { createContext, useContext, useId } from "react";
 
 const SKIP = new Set(["the", "of", "and", "for", "a", "high", "school", "schools", "university", "college", "institute", "academy", "junior", "senior", "elementary", "secondary"]);
 /** One or two letters for a school without a logo: "St. Peter's High School" gives "SP". */
@@ -11,7 +11,14 @@ export function monogram(name = "") {
 }
 
 /** The school's logo, or a shield with an open book and its letters when it has not added one. */
+// While an admin types on a paper, tapping the crest puts the school's own logo there (write.jsx). null = just a picture.
+export const LogoCtx = createContext(null);
 export function Crest({ school }) {
+  const pick = useContext(LogoCtx);
+  if (!pick) return <Mark school={school} />;
+  return <label className="crest-pick" title={school.logo ? "Change the logo" : "Put in your school's logo"}><Mark school={school} /><input type="file" accept="image/*" aria-label={school.logo ? "Change the logo" : "Put in your school's logo"} onChange={pick} /></label>;
+}
+function Mark({ school }) {
   if (school.logo) return <img className="crest is-logo" src={school.logo} alt="" />;
   const m = monogram(school.name);
   return (

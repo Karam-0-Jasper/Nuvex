@@ -110,7 +110,7 @@ function PGrades({ d }) {
     <>
       {g != null ? <p className="note"><b>GPA this term: {g.toFixed(2)}</b></p> : null}
       <GradeTable rows={rows} kind={d.school.kind} pass={d.school.pass_mark} />
-      <p className="note">Marks under {d.school.pass_mark} are in red. Averages appear once all the marks for that part are in.</p>
+      <p className="note">Marks under {d.school.pass_mark} are in red. Averages work themselves out as the marks come in.</p>
     </>
   );
 }

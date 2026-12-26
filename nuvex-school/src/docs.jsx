@@ -2,7 +2,7 @@
 // A template gets { school, data } and returns one A4 page (or an ID card). The look follows the school's theme.
 import { createContext, isValidElement, useContext, useEffect } from "react";
 import { PrintArea } from "./ui.jsx";
-import { cellValue, colsFor, gpa } from "./grades.js";
+import { cellValue, colsFor, columnMean, gpa, isOpen, OPEN_NOTE } from "./grades.js";
 import { appUrl, DAYS, GENDER, groupCode, longDate as sayDate, money as sayMoney } from "./util.js";
 import { colorFor, DESIGNS, designFor, loadLetters, paperColors, uprightCard } from "./designs.js";
 import { Art, Crest } from "./paper-art.jsx";
@@ -99,18 +99,27 @@ const he = (st) => {
 const Words = ({ text, more, children }) => <>{text == null ? children : paras(text)}{more}</>;
 const todayLong = () => longDate(new Date().toLocaleDateString("en-CA"));
 
+const star = (v, open) => (typeof v === "number" && open ? v + "*" : v ?? "");
 function Marks({ rows, kind, pass }) {
   const cols = colsFor(kind);
+  const open = rows.some((r) => cols.some((c) => isOpen(c, r.arr, kind)));
   return (
+    <>
     <table className="doc-t">
       <thead><tr><th>{kind === "university" ? "Course" : "Subject"}</th>{kind === "university" ? <th>Credits</th> : null}{cols.map((c) => <th key={c.label} className={c.avg ? "is-avg" : ""}>{c.short}</th>)}</tr></thead>
       <tbody>
         {rows.map(({ subject, arr, cells }) => (
           <tr key={subject.id}><th>{subject.name}</th>{kind === "university" ? <td>{cells ? cells.credits : Number(subject.credits)}</td> : null}
-            {cols.map((c) => { const v = cells && c.slot ? cells[c.slot] : cellValue(c, arr, kind); return <td key={c.label} className={(c.avg ? "is-avg " : "") + (typeof v === "number" && v < pass ? "is-fail" : "")}>{v ?? ""}</td>; })}</tr>
+            {cols.map((c) => { const v = cells && c.slot ? cells[c.slot] : cellValue(c, arr, kind); return <td key={c.label} className={(c.avg ? "is-avg " : "") + (typeof v === "number" && v < pass ? "is-fail" : "")}>{star(v, isOpen(c, arr, kind))}</td>; })}</tr>
         ))}
+        {rows.length > 1 ? (
+          <tr className="is-total"><th>Average</th>{kind === "university" ? <td /> : null}
+            {cols.map((c) => <td key={c.label} className={c.avg ? "is-avg" : ""}>{columnMean(rows.map((r) => cellValue(c, r.arr, kind))) ?? ""}</td>)}</tr>
+        ) : null}
       </tbody>
     </table>
+    {open ? <p className="doc-small">{OPEN_NOTE}</p> : null}
+    </>
   );
 }
 
@@ -141,11 +150,12 @@ const TEMPLATES = {
           <section key={g.classId} className="doc-sec">
             <h2>{g.name} · {g.year}{uni && g.gpa != null ? ` · GPA ${g.gpa.toFixed(2)}` : ""}</h2>
             <table className="doc-t"><thead><tr><th>{uni ? "Course" : "Subject"}</th>{uni ? <th>Credits</th> : <><th>Sem 1</th><th>Sem 2</th></>}<th>{uni ? "Mark" : "Year"}</th>{uni ? <th>Grade</th> : null}</tr></thead>
-              <tbody>{g.rows.map((r) => <tr key={r.subject.id}><th>{r.subject.name}</th>{uni ? <td>{r.cells ? r.cells.credits : Number(r.subject.credits)}</td> : <><td>{r.cells?.s1 ?? r.avg.s1 ?? ""}</td><td>{r.cells?.s2 ?? r.avg.s2 ?? ""}</td></>}<td className="is-avg">{r.cells?.year ?? r.avg.year ?? ""}</td>{uni ? <td>{r.avg.letter ?? ""}</td> : null}</tr>)}</tbody></table>
+              <tbody>{g.rows.map((r) => <tr key={r.subject.id}><th>{r.subject.name}</th>{uni ? <td>{r.cells ? r.cells.credits : Number(r.subject.credits)}</td> : <><td>{r.cells?.s1 ?? star(r.avg.s1, r.avg.open?.s1)}</td><td>{r.cells?.s2 ?? star(r.avg.s2, r.avg.open?.s2)}</td></>}<td className="is-avg">{r.cells?.year ?? star(r.avg.year, r.avg.open?.year)}</td>{uni ? <td>{r.avg.letter ?? ""}</td> : null}</tr>)}</tbody></table>
             {g.more}
           </section>
         )) : <p>No marks on record.</p>}
         {d.more}
+        {d.groups.some((g) => g.rows.some((r) => r.avg.open?.s1 || r.avg.open?.s2)) ? <p className="doc-small">{OPEN_NOTE}</p> : null}
         {uni && gpa(all) != null ? <p><b>Cumulative GPA: {gpa(all).toFixed(2)}</b></p> : null}
         <p className="doc-small">This transcript is official only with the school's stamp and signature.{written ? "" : " Its check code can be confirmed online."}</p>
       </Sheet>

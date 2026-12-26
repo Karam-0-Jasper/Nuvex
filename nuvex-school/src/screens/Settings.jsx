@@ -1,23 +1,91 @@
 import { useMemo, useState } from "react";
-import { from, refresh, rpc, run, useLoad } from "../db.js";
+import { supabase } from "../supabase.js";
+import { friendly, from, refresh, rpc, run, useLoad } from "../db.js";
 import { Empty, Field, Form, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
-import { useMembers } from "../data.js";
+import { useLogo, useMembers } from "../data.js";
+import { isCodeLogin, loginName, staffLogin } from "../codes.js";
 import { ROLE_HELP, ROLES } from "../config.js";
 import { FONTS, PALETTES, SHAPES, themeId, themeParts, themeVars, THEME_COUNT } from "../themes.js";
-import { appUrl, go, groupCode, longDate, shrinkImage } from "../util.js";
+import { appUrl, go, groupCode, longDate } from "../util.js";
 
-export default function Settings({ tab = "profile" }) {
+const SCHOOL = [["profile", "Logo & details"], ["look", "Look"], ["year", "School year"], ["access", "Online & teachers"]];
+export default function Settings({ tab }) {
   const { can } = useSchool();
-  if (!can("admin")) return <Page title="About this school" back="more"><About /></Page>;
+  if (!tab) return <Front />;
+  if (tab === "login") return <Page title="Sign-in" back="settings"><Login /></Page>;
+  if (!can("admin")) return <Page title="About this school" back="settings"><About /></Page>;
   return (
-    <Page title="School settings" back="more">
-      <Tabs tabs={[["profile", "Details"], ["look", "Look"], ["year", "School year"], ["access", "Online"]]} value={tab} onChange={(t) => go(`settings/${t}`)} />
+    <Page title="School settings" back="settings">
+      <Tabs tabs={SCHOOL} value={tab} onChange={(t) => go(`settings/${t}`)} />
       {tab === "profile" ? <Profile /> : null}
       {tab === "look" ? <Look /> : null}
       {tab === "year" ? <Years /> : null}
       {tab === "access" ? <Online /> : null}
     </Page>
   );
+}
+
+/** The app's settings: the person's own first, then the school's. */
+function Front() {
+  const { school, me, myName, role, can, mode, setMode, year } = useSchool();
+  const logo = useLogo();
+  const admin = can("admin");
+  return (
+    <Page title="Settings">
+      <h2 className="h">You</h2>
+      <ul className="list">
+        <Row href="#/settings/me" title="My profile" sub={`${myName}, ${ROLES[role].toLowerCase()}`} right="›" />
+        <Row href="#/settings/login" title="Password" sub={`You sign in with ${loginName(me.email)}`} right="›" />
+        <Row href="#/leave" title="My leave" sub="Ask for days off and see the answer" right="›" />
+      </ul>
+      <h2 className="h">Light or dark</h2>
+      <div className="seg" role="radiogroup" aria-label="Light or dark">
+        {[["light", "Light"], ["dark", "Dark"], ["", "Same as phone"]].map(([k, label]) => <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? "is-on" : ""} onClick={() => setMode(k)}>{label}</button>)}
+      </div>
+      <h2 className="h">{school.name}</h2>
+      {admin ? (
+        <div className="who">
+          {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">No logo yet</span>}
+          <div className="stack">
+            <label className="btn pri is-file">{school.logo ? "Change the school logo" : "Put in the school logo"}<input type="file" accept="image/*" onChange={logo.set} /></label>
+            <span className="field-h">It prints on every paper and shows at the top of the app.</span>
+          </div>
+        </div>
+      ) : null}
+      {logo.err ? <p className="err" role="alert">{logo.err}</p> : null}
+      <ul className="list">
+        {admin ? [["settings/profile", "Name, address, contacts, pass mark"], ["settings/look", "Colours and letters, 1,000 looks"], ["settings/year", year ? `Now ${year.name}` : "Not set"], ["settings/access", "Online applications, portal, what teachers may do"]].map(([href, sub], i) => <Row key={href} href={"#/" + href} title={SCHOOL[i][1]} sub={sub} right="›" />)
+          : <Row href="#/settings/about" title="About this school" sub="Address, phone, head of school" right="›" />}
+        {admin ? <Row href="#/team" title="Logins & roles" sub="Make a profile and a code for each teacher and worker" right="›" /> : null}
+      </ul>
+      <div className="stack"><button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button></div>
+      <p className="note">Papers you started typing stay saved to your login. Signing out clears this phone's copy, so send any waiting marks first.</p>
+    </Page>
+  );
+}
+
+function Login() {
+  const { me } = useSchool();
+  const code = isCodeLogin(me.email);
+  return (
+    <>
+      <p className="note">You sign in with {code ? <>your code <b>{loginName(me.email).slice(5)}</b></> : <b>{me.email}</b>} and your password. {code ? "If you forget the password, your administrator can give you a new one." : "If you forget the password, use “Forgot your password?” when signing in."}</p>
+      <NewPasswordForm />
+    </>
+  );
+}
+function NewPasswordForm() {
+  const [n, setN] = useState(0);
+  return <>
+    {n ? <p className="ok" role="status">Your new password works from now on.</p> : null}
+    <Form key={n} submit="Change password" fields={[{ k: "p", label: "New password", type: "password", required: true, hint: "At least 8 characters." }, { k: "q", label: "The same again", type: "password", required: true }]} onSubmit={async (v) => {
+      if ((v.p || "").length < 8) throw new Error("Use a password of at least 8 characters.");
+      if (v.p !== v.q) throw new Error("The two passwords are not the same.");
+      const { error } = await supabase.auth.updateUser({ password: v.p });
+      if (error) throw new Error(friendly(error));
+      setN(n + 1);
+    }} />
+  </>;
 }
 
 function About() {
@@ -29,23 +97,18 @@ const save = async (school, v, reload) => { await run(from("schools").update(v).
 
 function Profile() {
   const { school, reloadSchool } = useSchool();
-  const [err, setErr] = useState("");
   const [ok, setOk] = useState(false);
-  async function logo(e) {
-    const f = e.target.files[0]; e.target.value = "";
-    if (!f) return;
-    try { await save(school, { logo: await shrinkImage(f, 200, 0.9, "image/png") }, reloadSchool); setErr(""); } catch (e2) { setErr(e2.message); }
-  }
+  const logo = useLogo();
   return (
     <>
       <div className="who">
         {school.logo ? <img className="logo-big" src={school.logo} alt="School logo" /> : <span className="logo-big">No logo yet</span>}
         <div className="stack">
-          <label className="btn">{school.logo ? "Change logo" : "Add logo"}<input type="file" accept="image/*" hidden onChange={logo} /></label>
-          {school.logo ? <button className="btn ghost" onClick={() => save(school, { logo: null }, reloadSchool)}>Remove logo</button> : null}
+          <label className="btn is-file">{school.logo ? "Change logo" : "Add logo"}<input type="file" accept="image/*" onChange={logo.set} /></label>
+          {school.logo ? <button className="btn ghost" onClick={logo.clear}>Remove logo</button> : null}
         </div>
       </div>
-      {err ? <p className="err" role="alert">{err}</p> : null}
+      {logo.err ? <p className="err" role="alert">{logo.err}</p> : null}
       <Form key={school.id + school.name} initial={school} submit={ok ? "Saved ✓" : "Save details"} fields={[
         { k: "name", label: "School name", required: true },
         { k: "code", label: "School code", required: true, hint: "Changing it breaks links you have already shared (applications and portal)." },
@@ -160,9 +223,10 @@ function Online() {
   const links = [["Applications", appUrl(`apply/${school.code}`)], ["Student and parent portal", appUrl(`portal/${school.code}`)], ["Check a document", appUrl("verify")]];
   return (
     <>
-      <Form key={String(school.admissions_on) + school.portal_on} initial={school} submit="Save" fields={[
+      <Form key={[school.admissions_on, school.portal_on, school.teachers_build].join()} initial={school} submit="Save" fields={[
         { k: "admissions_on", label: "Take applications online", type: "check" },
         { k: "portal_on", label: "Let students and parents use the portal", type: "check" },
+        { k: "teachers_build", label: "Let teachers start their own classes and add students' names", type: "check", hint: "Off: only administrators and the registrar can. Teachers still keep their gradebook." },
       ]} onSubmit={(v) => save(school, v, reloadSchool)} />
       <h2 className="h">Links to share</h2>
       <ul className="list">{links.map(([k, v]) => <Row key={k} title={k} sub={v} right={<button className="btn" onClick={() => navigator.clipboard?.writeText(v)}>Copy</button>} />)}</ul>
@@ -180,19 +244,22 @@ export function Team() {
   const [edit, setEdit] = useState(null);
   if (!can("admin")) return <Page title="Logins & roles" back="more"><Empty>Only administrators manage logins.</Empty></Page>;
   const roleOpts = Object.entries(ROLES);
-  const msg = (c) => `You've been added to ${school.name} on Nuvex School as ${ROLES[c.role]}.\n1. Open ${appUrl("")}\n2. Create a login with your email\n3. Choose “I have a join code” and type: ${c.code}\nThe code works once and runs out on ${longDate(c.expires_at)}.`;
+  const msg = (c) => `${c.name}, your ${school.name} profile is ready (${ROLES[c.role]}).\n1. Open ${appUrl("join/" + c.code)}\n2. Choose your own password\nYour code: ${groupCode(c.code)}\nKeep it: you sign in with this code and your password. Open it before ${longDate(c.expires_at)}.`;
+  const used = useLoad(`${school.id}:codes:used`, () => run(from("join_codes").select("code, used_by").eq("school_id", school.id).eq("direct", true)));
+  const codeOf = (id) => used.data?.find((c) => c.used_by === id)?.code;
+  const [fresh, setFresh] = useState(null); // a new password just made: { name, code, password }
   return (
     <Page title="Logins & roles" back="more" actions={<button className="btn pri" onClick={() => { setMade(null); setAdding(true); }}>Add a person</button>}>
       <Status q={members}>
         <ul className="list">{(members.data || []).map((m) => (
-          <Row key={m.user_id} title={m.name + (m.user_id === me.id ? " (you)" : "")} sub={ROLES[m.role]} right={m.user_id === me.id ? "" : "Change"} onClick={m.user_id === me.id ? undefined : () => setEdit(m)} />
+          <Row key={m.user_id} title={m.name + (m.user_id === me.id ? " (you)" : "")} sub={[ROLES[m.role], m.title, codeOf(m.user_id) && `signs in with ${groupCode(codeOf(m.user_id))}`].filter(Boolean).join(" · ")} right={m.user_id === me.id ? "My profile" : "Open"} href={m.user_id === me.id ? "#/settings/me" : undefined} onClick={m.user_id === me.id ? undefined : () => { setFresh(null); setEdit(m); }} />
         ))}</ul>
       </Status>
       {(codes.data || []).length ? (
         <>
-          <h2 className="h">Waiting to join</h2>
+          <h2 className="h">Code given, not opened yet</h2>
           <ul className="list">{codes.data.map((c) => <Row key={c.code} title={c.name} sub={`${ROLES[c.role]} · code ${groupCode(c.code)} · until ${longDate(c.expires_at)}`}
-            right={<button className="btn ghost" onClick={async () => { await run(from("join_codes").delete().eq("code", c.code)); codes.reload(); }}>Cancel</button>} />)}</ul>
+            right={<><button className="btn ghost" onClick={() => { setMade(c); setAdding(true); }}>Send</button><button className="btn ghost" onClick={async () => { await run(from("join_codes").delete().eq("code", c.code)); codes.reload(); }}>Cancel</button></>} />)}</ul>
         </>
       ) : null}
       <h2 className="h">What each role can do</h2>
@@ -201,16 +268,17 @@ export function Team() {
         <Sheet title="Add a person" onClose={() => setAdding(false)}>
           {made ? (
             <div className="pinbox">
-              <span>Join code for {made.name}</span><b>{groupCode(made.code)}</b><small>Works once, for 14 days.</small>
+              <span>{made.name} signs in with</span><b>{groupCode(made.code)}</b><small>The first time, they open the link and choose their own password. Do that before {longDate(made.expires_at)}.</small>
               <a className="btn pri" href={`https://wa.me/?text=${encodeURIComponent(msg(made))}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>
               <button className="btn" onClick={() => navigator.clipboard?.writeText(msg(made))}>Copy the message</button>
             </div>
           ) : (
-            <Form submit="Make a join code" initial={{ role: "teacher" }} fields={[
+            <Form submit="Make their profile and code" initial={{ role: "teacher" }} fields={[
               { k: "name", label: "Their name", required: true },
               { k: "role", label: "Role", type: "select", required: true, options: roleOpts, hint: "You can change it later." },
+              { k: "title", label: "Job title", placeholder: "Mathematics teacher" }, { k: "phone", label: "Phone", type: "tel" },
             ]} onSubmit={async (v) => {
-              const code = await rpc("make_join_code", { p_school: school.id, p_role: v.role, p_name: v.name });
+              const code = await rpc("make_join_code", { p_school: school.id, p_role: v.role, p_name: v.name, p_title: v.title, p_phone: v.phone });
               setMade({ ...v, code, expires_at: new Date(Date.now() + 14 * 864e5).toISOString() }); codes.reload();
             }} />
           )}
@@ -218,9 +286,15 @@ export function Team() {
       ) : null}
       {edit ? (
         <Sheet title={edit.name} onClose={() => setEdit(null)}>
-          <Form initial={edit} deleteLabel="Remove from the school" fields={[{ k: "name", label: "Name", required: true }, { k: "role", label: "Role", type: "select", required: true, options: roleOpts }]}
+          <Form initial={edit} deleteLabel="Remove from the school" fields={[{ k: "name", label: "Name", required: true }, { k: "role", label: "Role", type: "select", required: true, options: roleOpts }, { k: "title", label: "Job title" }, { k: "phone", label: "Phone", type: "tel" }]}
             onSubmit={async (v) => { await run(from("members").update(v).eq("school_id", school.id).eq("user_id", edit.user_id)); setEdit(null); members.reload(); }}
             onDelete={async () => { await run(from("members").delete().eq("school_id", school.id).eq("user_id", edit.user_id)); setEdit(null); members.reload(); }}>
+            <div className="full actions">
+              <a className="btn" href={`#/person/${edit.user_id}`}>See their profile</a>
+              {codeOf(edit.user_id) ? <button type="button" className="btn" onClick={async () => { try { const r = await staffLogin({ action: "reset", school: school.id, user: edit.user_id }); setFresh({ password: r.password }); } catch (e) { setFresh({ err: e.message }); } }}>Forgot password: make a new one</button> : null}
+            </div>
+            {fresh?.err ? <p className="err" role="alert">{fresh.err}</p> : null}
+            {fresh?.password ? <div className="pinbox"><span>New password for {edit.name}</span><b className="is-pass">{fresh.password}</b><small>Shown only now. The old one stopped working. They can change it under Settings, Password.</small></div> : null}
             <p className="field-h">Removing someone stops their access at once. Marks and records they entered stay.</p>
           </Form>
         </Sheet>

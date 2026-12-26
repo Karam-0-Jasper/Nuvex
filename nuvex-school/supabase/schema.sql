@@ -465,6 +465,70 @@ create table if not exists public.staff_leave (
 create index if not exists staff_leave_school on public.staff_leave (school_id, starts);
 create index if not exists staff_leave_staff on public.staff_leave (staff_id, starts);
 
+-- ── Teacher's gradebook ──
+-- One box a teacher fills in for a marking period: "Quiz 1, out of 15". The points in a period's boxes are added up and
+-- turned into that period's mark out of 100 by the database (private.book_total), which lands in public.scores, so the
+-- averages, report cards and transcripts follow by themselves.
+create table if not exists public.grade_items (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools on delete cascade,
+  subject_id uuid not null,
+  period smallint not null check (period between 1 and 8),
+  kind text not null default 'other' check (kind in ('attendance', 'participation', 'assignment', 'quiz', 'presentation', 'project', 'test', 'exam', 'other')),
+  title text not null check (char_length(title) between 1 and 40),
+  out_of numeric(6, 2) not null default 10 check (out_of > 0 and out_of <= 1000),
+  position int not null default 0,
+  created_at timestamptz not null default now(),
+  unique (school_id, id, subject_id),
+  foreign key (school_id, subject_id) references public.subjects (school_id, id) on delete cascade
+);
+create index if not exists grade_items_subject on public.grade_items (school_id, subject_id, period);
+
+-- What one student got in one box. No row = not given yet (it does not count against them); 0 = got nothing.
+create table if not exists public.grade_marks (
+  item_id uuid not null,
+  student_id uuid not null,
+  school_id uuid not null references public.schools on delete cascade,
+  subject_id uuid not null,
+  points numeric(6, 2) not null check (points >= 0),
+  primary key (item_id, student_id),
+  foreign key (school_id, item_id, subject_id) references public.grade_items (school_id, id, subject_id) on delete cascade,
+  foreign key (school_id, student_id) references public.students (school_id, id) on delete cascade
+);
+create index if not exists grade_marks_subject on public.grade_marks (school_id, subject_id);
+create index if not exists grade_marks_student on public.grade_marks (school_id, student_id);
+
+-- May teachers start their own class and write their students' names in? The admin can switch it off in Settings.
+alter table public.schools add column if not exists teachers_build boolean not null default true;
+
+-- ── Each login's own profile ──
+-- Name and role are the school's (the admin sets them); the rest the person fills in. The picture has its own table so
+-- lists of people stay small on slow data.
+alter table public.members add column if not exists title text check (char_length(title) <= 80);
+alter table public.members add column if not exists phone text check (char_length(phone) <= 40);
+alter table public.members add column if not exists about text check (char_length(about) <= 600);
+create table if not exists public.member_photos (
+  school_id uuid not null,
+  user_id uuid not null,
+  data text not null check (char_length(data) <= 60000 and data like 'data:image/%'),
+  primary key (school_id, user_id),
+  foreign key (school_id, user_id) references public.members (school_id, user_id) on delete cascade
+);
+-- What the school already knows about a person when it makes their code. direct = they sign in with the code itself.
+alter table public.join_codes add column if not exists title text check (char_length(title) <= 80);
+alter table public.join_codes add column if not exists phone text check (char_length(phone) <= 40);
+alter table public.join_codes add column if not exists direct boolean not null default false;
+
+-- Half-written templates, one per person and kind of paper, so they can carry on later or on another phone.
+create table if not exists public.paper_drafts (
+  school_id uuid not null,
+  user_id uuid not null default auth.uid(),
+  type text not null check (char_length(type) between 1 and 40),
+  data jsonb not null check (octet_length(data::text) <= 300000),
+  primary key (school_id, user_id, type),
+  foreign key (school_id, user_id) references public.members (school_id, user_id) on delete cascade
+);
+
 -- Student / parent portal sign-in. No policies: only the portal functions below can read these.
 create table if not exists public.portal_access (
   student_id uuid primary key,
@@ -659,6 +723,65 @@ end $$;
 drop trigger if exists rules on public.staff_leave;
 create trigger rules before insert or update on public.staff_leave for each row execute function private.leave_rules();
 
+-- Gradebook: a period's mark = points earned ÷ points possible, out of 100, over the boxes this student has points in.
+-- When the last points are taken away the mark goes too. Nothing happens while the student or subject itself is being removed.
+create or replace function private.book_total(p_school uuid, p_subject uuid, p_period int, p_student uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare m int;
+begin
+  if not exists (select 1 from public.subjects where id = p_subject) or not exists (select 1 from public.students where id = p_student) then return; end if;
+  -- One at a time per subject, so two marks saved at the same moment are both counted.
+  perform pg_advisory_xact_lock(hashtextextended(p_subject::text, 0));
+  select round(100 * sum(k.points) / sum(i.out_of)) into m
+  from public.grade_marks k join public.grade_items i on i.id = k.item_id
+  where i.subject_id = p_subject and i.period = p_period and k.student_id = p_student;
+  if m is null then
+    delete from public.scores where subject_id = p_subject and student_id = p_student and period = p_period;
+  else
+    insert into public.scores (school_id, student_id, subject_id, period, score) values (p_school, p_student, p_subject, p_period, m)
+    on conflict (student_id, subject_id, period) do update set score = excluded.score where public.scores.score <> excluded.score;
+  end if;
+end $$;
+
+create or replace function private.book_mark() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare i public.grade_items; r public.grade_marks;
+begin
+  if tg_op = 'DELETE' then r := old; else r := new; end if;
+  select * into i from public.grade_items where id = r.item_id;
+  if not found then return null; end if;
+  if tg_op <> 'DELETE' and r.points > i.out_of then raise exception 'too_many_points'; end if;
+  perform private.book_total(r.school_id, r.subject_id, i.period, r.student_id);
+  return null;
+end $$;
+drop trigger if exists total on public.grade_marks;
+create trigger total after insert or update or delete on public.grade_marks for each row execute function private.book_mark();
+
+create or replace function private.book_item() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare s uuid;
+begin
+  if tg_op = 'DELETE' then
+    delete from public.grade_marks where item_id = old.id; -- each one works its student's mark out again
+    return old;
+  end if;
+  if tg_op = 'INSERT' then
+    if (select count(*) from public.grade_items where subject_id = new.subject_id and period = new.period) >= 30 then raise exception 'too_many_boxes'; end if;
+    return new;
+  end if;
+  if new.out_of <> old.out_of then
+    if exists (select 1 from public.grade_marks where item_id = new.id and points > new.out_of) then raise exception 'too_many_points'; end if;
+    for s in select student_id from public.grade_marks where item_id = new.id loop
+      perform private.book_total(new.school_id, new.subject_id, new.period, s);
+    end loop;
+  end if;
+  return null;
+end $$;
+drop trigger if exists rules on public.grade_items;
+create trigger rules before insert or delete on public.grade_items for each row execute function private.book_item();
+drop trigger if exists total on public.grade_items;
+create trigger total after update on public.grade_items for each row execute function private.book_item();
+
 -- ───────────────────────────── Row Level Security ─────────────────────────────
 
 do $$
@@ -712,7 +835,7 @@ end $$;
 
 -- Schools: members read; admins edit the profile columns only (never the counters).
 grant select on public.schools to authenticated;
-grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on, doc_designs)
+grant update (code, name, kind, theme, motto, address, phone, email, logo, head_name, pass_mark, currency, admissions_on, portal_on, doc_designs, teachers_build)
   on public.schools to authenticated;
 create policy read on public.schools for select to authenticated using (id in (select private.mine()));
 create policy change on public.schools for update to authenticated
@@ -721,7 +844,7 @@ create policy change on public.schools for update to authenticated
 -- Members: everyone in the school sees the team; an admin changes or removes OTHER people (never themself,
 -- so a school cannot end up with no admin by accident).
 grant select, delete on public.members to authenticated;
-grant update (role, name) on public.members to authenticated;
+grant update (role, name, title, phone) on public.members to authenticated;
 create policy read on public.members for select to authenticated using (school_id in (select private.mine()));
 create policy change on public.members for update to authenticated
   using (school_id in (select private.mine('admin')) and user_id <> (select auth.uid()))
@@ -750,6 +873,35 @@ create policy add on public.scores for insert to authenticated with check (priva
 create policy change on public.scores for update to authenticated
   using (private.can_grade(school_id, subject_id)) with check (private.can_grade(school_id, subject_id));
 create policy remove on public.scores for delete to authenticated using (private.can_grade(school_id, subject_id));
+
+-- Gradebook: the same people who may type marks; admin, registrar and teachers can look. A box never moves to another
+-- subject or period, and points never move to another student.
+grant select, insert, delete on public.grade_items to authenticated;
+grant update (kind, title, out_of, position) on public.grade_items to authenticated;
+grant select, insert, update, delete on public.grade_marks to authenticated;
+do $$
+declare t text;
+begin
+  foreach t in array array['grade_items', 'grade_marks'] loop
+    execute format('create policy read on public.%I for select to authenticated using (school_id in (select private.mine(''admin'', ''registrar'', ''teacher'')) or private.can_grade(school_id, subject_id))', t);
+    execute format('create policy add on public.%I for insert to authenticated with check (private.can_grade(school_id, subject_id))', t);
+    execute format('create policy change on public.%I for update to authenticated using (private.can_grade(school_id, subject_id)) with check (private.can_grade(school_id, subject_id))', t);
+    execute format('create policy remove on public.%I for delete to authenticated using (private.can_grade(school_id, subject_id))', t);
+  end loop;
+end $$;
+
+-- Profile pictures: everyone at the school sees them; each person sets their own.
+grant select, insert, update, delete on public.member_photos to authenticated;
+create policy read on public.member_photos for select to authenticated using (school_id in (select private.mine()));
+create policy own on public.member_photos for all to authenticated
+  using (user_id = (select auth.uid()) and school_id in (select private.mine()))
+  with check (user_id = (select auth.uid()) and school_id in (select private.mine()));
+
+-- Half-written papers: only the person writing them, not even the admin.
+grant select, insert, update, delete on public.paper_drafts to authenticated;
+create policy own on public.paper_drafts for all to authenticated
+  using (user_id = (select auth.uid()) and school_id in (select private.mine()))
+  with check (user_id = (select auth.uid()) and school_id in (select private.mine()));
 
 -- Payments: add only. Admin can void.
 grant select, insert on public.payments to authenticated;
@@ -874,28 +1026,156 @@ begin
   return s;
 end $$;
 
-create or replace function public.make_join_code(p_school uuid, p_role text, p_name text)
+drop function if exists public.make_join_code(uuid, text, text); -- replaced by the one below, which also takes the profile
+create or replace function public.make_join_code(p_school uuid, p_role text, p_name text, p_title text default null, p_phone text default null)
 returns text language plpgsql security definer set search_path = '' as $$
 declare c text := private.short_code(8);
 begin
   perform private.need(p_school, 'admin');
   if (select count(*) from public.join_codes where school_id = p_school and used_by is null) >= 200 then raise exception 'too_many_codes'; end if;
-  insert into public.join_codes (code, school_id, role, name, created_by) values (c, p_school, p_role, btrim(p_name), (select auth.uid()));
+  insert into public.join_codes (code, school_id, role, name, title, phone, created_by)
+  values (c, p_school, p_role, btrim(p_name), nullif(btrim(p_title), ''), nullif(btrim(p_phone), ''), (select auth.uid()));
   return c;
+end $$;
+
+create or replace function private.join_as(p_code text, p_user uuid, p_direct boolean)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare j public.join_codes;
+begin
+  select * into j from public.join_codes
+  where code = upper(btrim(p_code)) and used_by is null and expires_at > now() for update;
+  if not found then raise exception 'bad_code'; end if;
+  if exists (select 1 from public.members where school_id = j.school_id and user_id = p_user) then raise exception 'already_member'; end if;
+  insert into public.members (school_id, user_id, role, name, title, phone) values (j.school_id, p_user, j.role, j.name, j.title, j.phone);
+  update public.join_codes set used_by = p_user, direct = p_direct where code = j.code;
+  return j.school_id;
 end $$;
 
 create or replace function public.join_school(p_code text)
 returns uuid language plpgsql security definer set search_path = '' as $$
-declare me uuid := (select auth.uid()); j public.join_codes;
 begin
-  if me is null then raise exception 'not_signed_in'; end if;
-  select * into j from public.join_codes
-  where code = upper(btrim(p_code)) and used_by is null and expires_at > now() for update;
-  if not found then raise exception 'bad_code'; end if;
-  if exists (select 1 from public.members where school_id = j.school_id and user_id = me) then raise exception 'already_member'; end if;
-  insert into public.members (school_id, user_id, role, name) values (j.school_id, me, j.role, j.name);
-  update public.join_codes set used_by = me where code = j.code;
-  return j.school_id;
+  if (select auth.uid()) is null then raise exception 'not_signed_in'; end if;
+  return private.join_as(p_code, (select auth.uid()), false);
+end $$;
+
+-- The same for someone who signs in with the code itself (no email). Only the edge function supabase/functions/staff-login
+-- may call it, right after it made that person's login.
+create or replace function public.join_with_code(p_code text, p_user uuid)
+returns uuid language sql security definer set search_path = '' as $$
+  select private.join_as(p_code, p_user, true);
+$$;
+
+-- Your own profile. The name is the school's to set, so only an admin may change their own here.
+create or replace function public.save_my_profile(p_school uuid, p jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.need(p_school);
+  update public.members set
+    title = nullif(btrim(p ->> 'title'), ''), phone = nullif(btrim(p ->> 'phone'), ''), about = nullif(btrim(p ->> 'about'), ''),
+    name = case when role = 'admin' then coalesce(nullif(btrim(p ->> 'name'), ''), name) else name end
+  where school_id = p_school and user_id = (select auth.uid());
+end $$;
+
+-- ── Teachers setting up their own class ──
+-- May this person write names into this class? Admin and registrar always; a teacher only in a class they teach in or
+-- sponsor, and only while the school allows it (schools.teachers_build).
+create or replace function private.may_fill(p_school uuid, p_class uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.mine('admin', 'registrar') s where s = p_school)
+      or (exists (select 1 from private.mine('teacher') s where s = p_school)
+          and (select teachers_build from public.schools where id = p_school)
+          and (exists (select 1 from public.classes where id = p_class and school_id = p_school and sponsor_id = (select auth.uid()))
+               or exists (select 1 from public.subjects where class_id = p_class and school_id = p_school and teacher_id = (select auth.uid()))));
+$$;
+
+-- Write names into the class of one subject. Names already in the class are left alone, so sending a list twice is safe.
+-- Returns how many were new. At a university everyone on the list is also signed up for the course.
+create or replace function public.add_names(p_subject uuid, p_names text[])
+returns int language plpgsql security definer set search_path = '' as $$
+declare su public.subjects; x text; n int := 0;
+begin
+  select * into su from public.subjects where id = p_subject;
+  if not found then raise exception 'not_found'; end if;
+  if not private.may_fill(su.school_id, su.class_id) then raise exception 'not_allowed'; end if;
+  if cardinality(p_names) > 300 then raise exception 'too_many_names'; end if;
+  perform 1 from public.classes where id = su.class_id for update;
+  foreach x in array coalesce(p_names, '{}') loop
+    x := btrim(regexp_replace(x, '\s+', ' ', 'g'));
+    continue when x = '' or exists (select 1 from public.students where class_id = su.class_id and lower(name) = lower(x));
+    insert into public.students (school_id, class_id, name) values (su.school_id, su.class_id, x);
+    n := n + 1;
+  end loop;
+  if (select kind from public.schools where id = su.school_id) = 'university' then
+    insert into public.course_regs (school_id, student_id, subject_id)
+    select su.school_id, st.id, su.id from public.students st
+    where st.class_id = su.class_id and lower(st.name) in (select lower(btrim(regexp_replace(y, '\s+', ' ', 'g'))) from unnest(p_names) y)
+    on conflict do nothing;
+  end if;
+  return n;
+end $$;
+
+-- The usual boxes for one marking period (100 points in all), or the same boxes as the nearest earlier period that has any.
+create or replace function public.usual_boxes(p_subject uuid, p_period int)
+returns int language plpgsql security definer set search_path = '' as $$
+declare su public.subjects; exam boolean; src int; n int;
+begin
+  select * into su from public.subjects where id = p_subject;
+  if not found then raise exception 'not_found'; end if;
+  if not private.can_grade(su.school_id, su.id) then raise exception 'not_allowed'; end if;
+  if exists (select 1 from public.grade_items where subject_id = su.id and period = p_period) then return 0; end if;
+  exam := case when (select kind from public.schools where id = su.school_id) = 'university' then p_period > 1 else p_period in (4, 8) end;
+  if exam then
+    insert into public.grade_items (school_id, subject_id, period, kind, title, out_of) values (su.school_id, su.id, p_period, 'exam', 'Exam', 100);
+    return 1;
+  end if;
+  select max(period) into src from public.grade_items where subject_id = su.id and period < p_period and period not in (4, 8);
+  if src is not null then
+    insert into public.grade_items (school_id, subject_id, period, kind, title, out_of, position)
+    select school_id, subject_id, p_period, kind, title, out_of, position from public.grade_items where subject_id = su.id and period = src;
+  else
+    insert into public.grade_items (school_id, subject_id, period, kind, title, out_of, position)
+    select su.school_id, su.id, p_period, v.kind, v.title, v.out_of, v.i
+    from (values ('attendance', 'Attendance', 5, 0), ('participation', 'Participation', 10, 1), ('assignment', 'Assignment', 10, 2),
+                 ('quiz', 'Quiz', 15, 3), ('presentation', 'Presentation', 10, 4), ('test', 'Test', 20, 5), ('exam', 'Exam', 30, 6)) v (kind, title, out_of, i);
+  end if;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- A teacher opens their class: the class (this year's class of that name if there is one), their subject in it with their
+-- name on it, the students' names, and the first period's boxes. Returns the subject.
+create or replace function public.start_class(p_school uuid, p_class text, p_subject text, p_names text[])
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := (select auth.uid()); y uuid; c uuid; su public.subjects; cn text := btrim(regexp_replace(p_class, '\s+', ' ', 'g')); sn text := btrim(regexp_replace(p_subject, '\s+', ' ', 'g'));
+begin
+  perform private.need(p_school, 'admin', 'registrar', 'teacher');
+  if not exists (select 1 from private.mine('admin', 'registrar') s where s = p_school)
+     and not (select teachers_build from public.schools where id = p_school) then raise exception 'not_allowed'; end if;
+  if coalesce(cn, '') = '' or coalesce(sn, '') = '' then raise exception 'class_needed'; end if;
+  select id into y from public.years where school_id = p_school and is_current limit 1 for update; -- also stops a double tap making two
+  if y is null then raise exception 'not_found'; end if;
+  select id into c from public.classes where school_id = p_school and year_id = y and lower(name) = lower(cn) order by position limit 1;
+  if c is null then
+    if (select count(*) from public.classes where school_id = p_school and year_id = y) >= 300 then raise exception 'too_many_classes'; end if;
+    insert into public.classes (school_id, year_id, name, position)
+    values (p_school, y, cn, (select coalesce(max(position), -1) + 1 from public.classes where school_id = p_school and year_id = y)) returning id into c;
+  end if;
+  select * into su from public.subjects where class_id = c and lower(name) = lower(sn) order by position limit 1;
+  if found then
+    if su.teacher_id is not null and su.teacher_id <> me then raise exception 'subject_taken'; end if;
+    -- A subject nobody teaches yet may already hold marks: then only the office can hand it over.
+    if su.teacher_id is null then
+      if exists (select 1 from public.scores where subject_id = su.id) and not exists (select 1 from private.mine('admin', 'registrar') s where s = p_school) then raise exception 'subject_taken'; end if;
+      update public.subjects set teacher_id = me where id = su.id;
+    end if;
+  else
+    insert into public.subjects (school_id, class_id, name, teacher_id, position, credits)
+    values (p_school, c, sn, me, (select coalesce(max(position), -1) + 1 from public.subjects where class_id = c),
+            case when (select kind from public.schools where id = p_school) = 'university' then 3 else 1 end) returning * into su;
+  end if;
+  perform public.add_names(su.id, p_names);
+  perform public.usual_boxes(su.id, 1);
+  return su.id;
 end $$;
 
 -- Start a new school year and (optionally) copy last year's classes and subjects into it, without students.
@@ -1258,7 +1538,8 @@ end $$;
 -- Who may call what.
 revoke all on all functions in schema public from public, anon, authenticated;
 grant execute on function
-  public.create_school(text, text, text, text), public.make_join_code(uuid, text, text), public.join_school(text),
+  public.create_school(text, text, text, text), public.make_join_code(uuid, text, text, text, text), public.join_school(text),
+  public.save_my_profile(uuid, jsonb), public.start_class(uuid, text, text, text[]), public.add_names(uuid, text[]), public.usual_boxes(uuid, int),
   public.new_year(uuid, text, boolean), public.accept_application(uuid, uuid), public.fee_balances(uuid, uuid),
   public.school_stats(uuid), public.set_portal_pin(uuid), public.apply_starter(uuid, jsonb),
   public.request_leave(uuid, jsonb), public.cancel_leave(uuid), public.my_leave(uuid)
@@ -1269,7 +1550,13 @@ grant execute on function
   public.portal_data(text), public.portal_register(text, uuid, boolean)
   to anon, authenticated;
 
--- Helpers in the private schema: only the two used inside row rules are callable; everything else
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.join_with_code(text, uuid) to service_role;
+  end if;
+end $$;
+
+-- Helpers in the private schema: only the ones used inside row rules are callable; everything else
 -- (portal sessions, the sign-in brake) runs only from inside the functions above. Done last so it
 -- also covers helpers created further down on a first run.
 revoke all on all functions in schema private from public, anon, authenticated;

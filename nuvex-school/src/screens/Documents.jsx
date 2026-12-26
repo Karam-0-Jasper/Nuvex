@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { from, run, useLoad } from "../db.js";
 import { Empty, Field, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
-import { classOptions, feeSummary, useClasses } from "../data.js";
+import { classOptions, feeSummary, useClasses, useLogo } from "../data.js";
 import { recordByClass } from "./Students.jsx";
 import { StudentPicker } from "../pickers.jsx";
 import { DOC_TYPES, docName, DocPage, PrintJob } from "../docs.jsx";
@@ -59,7 +59,7 @@ async function buildPages(type, { school, classes, years, year, cls, students, e
 }
 
 /** #/documents = all templates, #/documents/c/<category>, #/documents/issued,
- *  #/documents/<template>[/<design>[/<colour>]] = write on it in any of its designs, /for/<student> or /class/<class> = fill it in for them. */
+ *  #/documents/<template>[/<design>[/<colour>]] = the paper itself, ready to type on, in any of its designs, /for/<student> or /class/<class> = fill it in for them. */
 export default function Documents({ args = [] }) {
   const { school, role } = useSchool();
   const list = useMemo(() => templatesFor(school, role), [school, role]);
@@ -75,7 +75,7 @@ export default function Documents({ args = [] }) {
   }
   const tab = a === "issued" ? "issued" : "make";
   return (
-    <Page title="Templates" sub="Tap one and type right on the paper, or let the school's records fill it in">
+    <Page title="Templates" sub="Tap one and start typing on it. It saves by itself.">
       <Tabs tabs={[["make", "Templates"], ["issued", "Issued"]]} value={tab} onChange={(t) => go(t === "issued" ? "documents/issued" : "documents")} />
       {tab === "make" ? <AllTemplates list={list} cat={a === "c" ? b : ""} /> : <Issued />}
     </Page>
@@ -99,7 +99,8 @@ function AllTemplates({ list, cat }) {
   );
 }
 
-/** One template: type straight on the paper, or have it filled in from the school's records. Its designs sit underneath. */
+/** One template: the paper is there, ready to type on, and it saves by itself. One button has the school's records fill it
+ *  in instead (that is how it opens from a student or a class). Its designs sit underneath. */
 function TemplatePage({ t, start, studentId, classId }) {
   const { school, year, can, reloadSchool } = useSchool();
   const saved = designFor(school, t.id), savedColor = colorFor(school, t.id);
@@ -108,7 +109,8 @@ function TemplatePage({ t, start, studentId, classId }) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [how, setHow] = useState(studentId || classId ? "records" : "write");
-  const [v, set, clear] = useWriting(t.id, school, year?.name);
+  const [v, set, clear, saved_] = useWriting(t.id, school, year?.name);
+  const logo = useLogo();
   const write = how === "write";
   const name = DESIGNS[design].name + (color ? `, ${COLORS[color].name}` : "");
   const noun = t.name.startsWith("ID") ? t.name : t.name.toLowerCase();
@@ -133,9 +135,15 @@ function TemplatePage({ t, start, studentId, classId }) {
   );
   return (
     <>
-      <Tabs tabs={[["write", "Write on it"], ["records", "From school records"]]} value={how} onChange={setHow} />
-      {write ? <WritePaper type={t.id} school={school} page={{ design, color }} v={v} set={set} clear={clear}>{looks}</WritePaper> : (
+      {write ? (
+        <WritePaper type={t.id} school={school} page={{ design, color }} v={v} set={set} clear={clear} saved={saved_} onLogo={can("admin") ? logo.set : null}
+          more={<button type="button" className="btn" onClick={() => { setHow("records"); window.scrollTo(0, 0); }}>Fill in from school records</button>}>
+          {can("admin") ? <p className="note">{logo.err ? <span className="bad-ink">{logo.err}</span> : school.logo ? <>Your logo prints on every paper. <label className="link is-file">Change the logo<input type="file" accept="image/*" onChange={logo.set} /></label></> : <>No school logo yet. <label className="link is-file">Put in your logo<input type="file" accept="image/*" onChange={logo.set} /></label> and it prints on every paper.</>}</p> : null}
+          {looks}
+        </WritePaper>
+      ) : (
         <>
+          <div className="actions"><button type="button" className="btn" onClick={() => setHow("write")}>Type on it myself instead</button></div>
           <figure className="maker-sample">
             <Thumb school={school} type={t.id} yearName={year?.name} design={design} color={color} />
             <figcaption><b>{name}</b>, filled in with made-up details</figcaption>
