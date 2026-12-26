@@ -4,7 +4,8 @@ import { Empty, Field, Form, Page, Row, Sheet, Status, Tabs, useSchool } from ".
 import { classOptions, feeSummary, useClassCounts, useClasses, useClassStudents, useMembers, useSubjects } from "../data.js";
 import { templatesFor } from "../gallery.jsx";
 import { BulkAdd } from "./Students.jsx";
-import { cellValue, colsFor, parseScore, scoreMap, SUGGESTED } from "../grades.js";
+import { ScoreInput } from "../cells.jsx";
+import { cellValue, colsFor, columnMean, isOpen, OPEN_NOTE, scoreMap, SUGGESTED } from "../grades.js";
 import { DAYS, downloadCsv, go, longDate, money, today } from "../util.js";
 import { startersFor, starterSummary } from "../starters.js";
 
@@ -83,7 +84,7 @@ function Starter({ yearName }) {
 }
 
 /** Everything about one class in one place. The categories are always all in view, never hidden off the side. */
-export function ClassPage({ id, tab }) {
+export function ClassPage({ id, tab, sub }) {
   const { can, w, years } = useSchool();
   const classes = useClasses();
   const cls = classes.data?.find((c) => c.id === id);
@@ -103,7 +104,7 @@ export function ClassPage({ id, tab }) {
       </nav>
       {students.stale || subjects.stale ? <p className="note warn">No connection: showing the last saved copy. Marks and attendance you enter are kept and sent later.</p> : null}
       {t === "students" ? <Status q={students}><Roster {...props} /></Status> : null}
-      {t === "grades" ? <Grades {...props} /> : null}
+      {t === "grades" ? <Grades {...props} first={sub} /> : null}
       {t === "timetable" ? <Timetable {...props} canWrite={admin} /> : null}
       {t === "papers" ? <Papers cls={cls} /> : null}
       {t === "fees" ? <Status q={students}><ClassFees {...props} /></Status> : null}
@@ -114,15 +115,17 @@ export function ClassPage({ id, tab }) {
 }
 
 // ───────────── Grades ─────────────
-function Grades({ cls, students, subjects, members }) {
+function Grades({ cls, students, subjects, members, first }) {
   const { school, can, me, w } = useSchool();
   const kind = school.kind;
   const cols = colsFor(kind);
   const mineFirst = subjects.find((s) => s.teacher_id === me.id) || subjects[0];
-  const [subId, setSubId] = useState("");
+  const [subId, setSubId] = useState(first || "");
   const sub = subjects.find((s) => s.id === subId) || mineFirst;
   const scores = useLoad(sub ? `${school.id}:scores:${sub.id}` : null, () => run(from("scores").select("*").eq("subject_id", sub.id).limit(20000)));
   const regs = useLoad(kind === "university" && sub ? `${school.id}:regs:${sub.id}` : null, () => run(from("course_regs").select("student_id").eq("subject_id", sub.id)));
+  // A period with boxes in the gradebook gets its marks from there, so it can't be typed over here.
+  const boxes = useLoad(sub && can("admin", "registrar", "teacher") ? `${school.id}:book:${sub.id}:slots` : null, async () => [...new Set((await run(from("grade_items").select("period").eq("subject_id", sub.id))).map((r) => r.period))]);
   const out = useOutbox();
   const map = useMemo(() => {
     const m = scoreMap(scores.data);
@@ -135,6 +138,9 @@ function Grades({ cls, students, subjects, members }) {
   const list = kind === "university" && regs.data ? students.filter((s) => regs.data.some((r) => r.student_id === s.id)) : students;
   const teacher = members.find((m) => m.user_id === sub.teacher_id)?.name;
 
+  const arrOf = (st) => map[st.id + "|" + sub.id];
+  const fromBook = (c) => c.slot && boxes.data?.includes(c.slot);
+  const open = list.some((st) => cols.some((c) => isOpen(c, arrOf(st), kind)));
   const save = (st, slot, value) => enqueue([{ t: "score", school_id: school.id, student_id: st.id, subject_id: sub.id, period: slot, score: value }]);
   async function registerAll() {
     await run(from("course_regs").upsert(students.map((s) => ({ school_id: school.id, student_id: s.id, subject_id: sub.id })), { onConflict: "student_id,subject_id" }));
@@ -149,7 +155,7 @@ function Grades({ cls, students, subjects, members }) {
       <div className="chips" role="tablist" aria-label={w.Subjects}>
         {subjects.map((s) => <button key={s.id} role="tab" aria-selected={s.id === sub.id} className={"chip" + (s.id === sub.id ? " is-on" : "")} onClick={() => setSubId(s.id)}>{s.name}</button>)}
       </div>
-      <p className="gs-who">{sub.name}{teacher ? `, taught by ${teacher}` : ""}. {canEdit ? "Type a mark from 0 to 100. It saves by itself." : "You can look, but only this subject's teacher can change marks."}</p>
+      <p className="gs-who">{sub.name}{teacher ? `, taught by ${teacher}` : ""}. {canEdit ? <>Type a mark from 0 to 100; it saves and the averages work themselves out. {boxes.data?.length ? "The shaded marks come from the gradebook: tap one to open it. " : null}<a href={`#/gradebook/${sub.id}`}>Open the gradebook</a> for assignments, quizzes, tests and more.</> : "You can look, but only this subject's teacher can change marks."}</p>
       {!students.length ? <Empty>This {w.class} has no students yet.</Empty> : !list.length ? (
         <Empty>Nobody has signed up for this course yet. Students sign up in the portal.{can("admin", "registrar") ? <> <button className="link" onClick={registerAll}>Sign up everyone in this programme</button></> : null}</Empty>
       ) : (
@@ -163,38 +169,21 @@ function Grades({ cls, students, subjects, members }) {
                   {cols.map((c) => {
                     const v = cellValue(c, map[st.id + "|" + sub.id], kind);
                     const fail = typeof v === "number" && v < school.pass_mark;
+                    if (canEdit && fromBook(c)) return <td key={c.label} className={"is-book" + (fail ? " is-fail" : "")}><a href={`#/gradebook/${sub.id}/${c.slot}`} aria-label={`${st.name}, ${c.label}: ${v ?? "no mark"}. Open the gradebook`}>{v ?? "+"}</a></td>;
                     return c.slot && canEdit
                       ? <td key={c.label}><ScoreInput value={v} fail={fail} label={`${st.name}, ${c.label}`} row={row} slot={c.slot} onSave={(n) => save(st, c.slot, n)} /></td>
-                      : <td key={c.label} className={(c.avg ? "is-avg " : "") + (fail ? "is-fail" : "")}>{v ?? ""}</td>;
+                      : <td key={c.label} className={(c.avg ? "is-avg " : "") + (fail ? "is-fail" : "")}>{v ?? ""}{isOpen(c, arrOf(st), kind) ? "*" : ""}</td>;
                   })}
                 </tr>
               ))}
+              {list.length > 1 ? <tr className="is-sum"><th className="gs-name">{w.Class} average</th>{cols.map((c) => <td key={c.label} className={c.avg ? "is-avg" : ""}>{columnMean(list.map((st) => cellValue(c, arrOf(st), kind))) ?? ""}</td>)}</tr> : null}
             </tbody>
           </table>
         </div>
       )}
+      {open ? <p className="note">{OPEN_NOTE}</p> : null}
       <div className="stack"><button className="btn ghost" onClick={exportCsv}>Download these marks (CSV)</button></div>
     </>
-  );
-}
-
-function ScoreInput({ value, fail, label, row, slot, onSave }) {
-  const [text, setText] = useState(null); // null = not being edited
-  const [bad, setBad] = useState(false);
-  function commit() {
-    if (text == null) return;
-    const n = parseScore(text);
-    if (n === undefined) { setBad(true); setText(null); setTimeout(() => setBad(false), 1500); return; }
-    if (n !== (value ?? null)) onSave(n);
-    setText(null);
-  }
-  return (
-    <input className={"score" + (fail ? " is-fail" : "") + (bad ? " is-bad" : "")} inputMode="numeric" maxLength={3} aria-label={label} data-cell={`${row}:${slot}`}
-      value={text ?? (value ?? "")} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); commit(); document.querySelector(`[data-cell="${row + 1}:${slot}"]`)?.focus(); }
-        if (e.key === "Escape") { setText(null); e.target.blur(); }
-      }} />
   );
 }
 

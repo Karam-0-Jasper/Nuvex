@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { from, refresh, rpc, run, useLoad } from "../db.js";
 import { Empty, Field, Form, Icon, Page, Pill, Row, Sheet, Status, Tabs, useSchool } from "../ui.jsx";
 import { allRows, classOptions, feeSummary, matchWords, STUDENT_FIELDS, useClassCounts, useClasses, useClassStudents } from "../data.js";
-import { averages, colsFor, cellValue, gpa, scoreMap } from "../grades.js";
+import { averages, colsFor, cellValue, columnMean, gpa, isOpen, OPEN_NOTE, scoreMap } from "../grades.js";
+import { NameBox, nameList } from "../names.jsx";
 import Files from "../files.jsx";
 import { templatesFor } from "../gallery.jsx";
 import { appUrl, downloadCsv, GENDER, go, longDate, money, shortDate, shrinkImage, today } from "../util.js";
@@ -157,7 +158,7 @@ export function BulkAdd({ opts, initialClass, onClose }) {
   const [cls, setCls] = useState(initialClass);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const names = text.split("\n").map((n) => n.trim().replace(/\s+/g, " ")).filter(Boolean);
+  const names = nameList(text);
   async function add(e) {
     e.preventDefault();
     if (names.length > 500) return setErr("Add at most 500 at a time.");
@@ -171,9 +172,7 @@ export function BulkAdd({ opts, initialClass, onClose }) {
     <Sheet title="Add many students" onClose={onClose}>
       <form className="form" onSubmit={add}>
         <Field label={w.Class}><select value={cls} onChange={(e) => setCls(e.target.value)}><option value="">Not in a {w.class}</option>{opts.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></Field>
-        <Field label="Names, one per line" hint="Paste from a list or type them. Student numbers are given automatically. You can fill in the other details later.">
-          <textarea rows={9} value={text} onChange={(e) => setText(e.target.value)} placeholder={"Ann Doe\nBen Kpan"} />
-        </Field>
+        <div className="full"><NameBox value={text} onChange={setText} hint="Type them, paste a list, or take a picture of one. Student numbers are given automatically." /></div>
         {err ? <p className="err" role="alert">{err}</p> : null}
         <button className="btn pri" disabled={busy || !names.length}>{busy ? "Adding…" : `Add ${names.length} student${names.length === 1 ? "" : "s"}`}</button>
       </form>
@@ -244,6 +243,7 @@ function Profile({ st, photo, reload, opts, cls }) {
         </div>
       </div>
       {err ? <p className="err" role="alert">{err}</p> : null}
+      <Standing st={st} cls={cls} />
       {papers.length ? (
         <>
           <h2 className="h">Print for {st.name.trim().split(/\s+/)[0]}</h2>
@@ -260,6 +260,25 @@ function Profile({ st, photo, reload, opts, cls }) {
           </Form>
         </Sheet>
       ) : null}
+    </>
+  );
+}
+
+/** How this student stands this year, on the front of their record. Nothing shows until there are marks. */
+function Standing({ st, cls }) {
+  const { school } = useSchool();
+  const rec = useStudentRecord(st);
+  if (!cls || !rec.data) return null;
+  const g = recordByClass(rec.data, [cls], [], school.kind, st.id).find((x) => x.classId === cls.id);
+  if (!g?.rows.some((r) => r.arr.some((x) => x != null))) return null;
+  const cols = colsFor(school.kind).filter((c) => c.avg && c.avg !== "letter");
+  const list = cols.map((c) => [{ s1: "Semester 1", s2: "Semester 2", year: "Whole year" }[c.avg], columnMean(g.rows.map((r) => r.avg[c.avg])), g.rows.some((r) => isOpen(c, r.arr, school.kind))]);
+  return (
+    <>
+      <h2 className="h">Marks this year</h2>
+      <ul className="stats">{list.map(([name, v, open]) => <li key={name}><a className="stat" href={`#/student/${st.id}/grades`}><b className={v != null && v < school.pass_mark ? "bad-ink" : ""}>{v == null ? "–" : v + (open ? "*" : "")}</b><span>{name}</span></a></li>)}
+        {g.gpa != null && school.kind === "university" ? <li><div className="stat"><b>{g.gpa.toFixed(2)}</b><span>GPA</span></div></li> : null}</ul>
+      {list.some((x) => x[2]) ? <p className="note">{OPEN_NOTE}</p> : null}
     </>
   );
 }
@@ -293,18 +312,24 @@ export function recordByClass(record, classes, years, kind, studentId) {
 
 export function GradeTable({ rows, kind, pass }) {
   const cols = colsFor(kind);
+  const open = rows.some((r) => cols.some((c) => isOpen(c, r.arr, kind)));
+  const mean = (c) => columnMean(rows.map((r) => cellValue(c, r.arr, kind)));
   return (
+    <>
     <div className="scroll-x">
       <table className="gt">
         <thead><tr><th>{kind === "university" ? "Course" : "Subject"}</th>{kind === "university" ? <th>Cr.</th> : null}{cols.map((c) => <th key={c.short + (c.slot || c.avg)} title={c.label} className={c.avg ? "is-avg" : ""}>{c.short}</th>)}</tr></thead>
         <tbody>
           {rows.map(({ subject, arr }) => (
             <tr key={subject.id}><th>{subject.name}</th>{kind === "university" ? <td>{Number(subject.credits)}</td> : null}
-              {cols.map((c) => { const v = cellValue(c, arr, kind); return <td key={c.short + (c.slot || c.avg)} className={(c.avg ? "is-avg " : "") + (typeof v === "number" && v < pass ? "is-fail" : "")}>{v ?? ""}</td>; })}</tr>
+              {cols.map((c) => { const v = cellValue(c, arr, kind); return <td key={c.short + (c.slot || c.avg)} className={(c.avg ? "is-avg " : "") + (typeof v === "number" && v < pass ? "is-fail" : "")}>{v ?? ""}{isOpen(c, arr, kind) ? "*" : ""}</td>; })}</tr>
           ))}
+          {rows.length > 1 ? <tr className="is-sum"><th>Average</th>{kind === "university" ? <td /> : null}{cols.map((c) => { const v = mean(c); return <td key={c.short + (c.slot || c.avg)} className={(c.avg ? "is-avg " : "") + (v != null && v < pass ? "is-fail" : "")}>{v ?? ""}</td>; })}</tr> : null}
         </tbody>
       </table>
     </div>
+    {open ? <p className="note">{OPEN_NOTE}</p> : null}
+    </>
   );
 }
 

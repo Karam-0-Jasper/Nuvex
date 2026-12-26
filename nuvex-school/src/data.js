@@ -1,6 +1,8 @@
 // Lookups that several screens share. Each is cached, so moving between screens is instant and works offline.
+import { useState } from "react";
 import { from, run, useLoad } from "./db.js";
 import { useSchool } from "./ui.jsx";
+import { shrinkImage } from "./util.js";
 
 export function useClasses() {
   const { school } = useSchool();
@@ -40,6 +42,20 @@ export function useClassCounts() {
     return n;
   });
 }
+/** The school's logo: { logo, set(change event of a file box), clear, err }. It prints on every paper and shows on every screen. */
+export function useLogo() {
+  const { school, reloadSchool } = useSchool();
+  const [err, setErr] = useState("");
+  const save = async (data) => {
+    try { await run(from("schools").update({ logo: await data }).eq("id", school.id)); await reloadSchool(); setErr(""); } catch (e) { setErr(e.message); }
+  };
+  const set = (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (f) save(shrinkImage(f, 200, 0.9, "image/png"));
+  };
+  return { logo: school.logo, set, clear: () => save(null), err };
+}
+
 /** Narrow a query to rows where every typed word is somewhere in one of these columns ("kollie martha" finds Martha Kollie). */
 export function matchWords(query, text, cols) {
   for (const word of text.replace(/[*%"\\]/g, " ").split(/\s+/).filter(Boolean)) query = query.or(cols.map((c) => `${c}.ilike."*${word}*"`).join(","));

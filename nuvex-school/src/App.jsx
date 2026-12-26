@@ -4,6 +4,7 @@ import { APP_NAME, ROLES } from "./config.js";
 import { forgetAll, from, run, useLoad, useOutbox } from "./db.js";
 import { APP_LOOK, applyTheme, withMode } from "./themes.js";
 import { go, route, words } from "./util.js";
+import { loginName } from "./codes.js";
 import { Row, SchoolCtx, useSchool } from "./ui.jsx";
 import Auth, { NewPassword } from "./screens/Auth.jsx";
 import Onboard from "./screens/Onboard.jsx";
@@ -24,6 +25,8 @@ const Discipline = lazy(() => import("./screens/Simple.jsx").then((m) => ({ defa
 const MyLeave = lazy(() => import("./screens/Leave.jsx").then((m) => ({ default: m.MyLeave })));
 const Exams = lazy(() => import("./screens/Exams.jsx"));
 const ExamPage = lazy(() => import("./screens/Exams.jsx").then((m) => ({ default: m.ExamPage })));
+const Gradebook = lazy(() => import("./screens/Gradebook.jsx"));
+const Person = lazy(() => import("./screens/Person.jsx"));
 const Settings = lazy(() => import("./screens/Settings.jsx"));
 const Team = lazy(() => import("./screens/Settings.jsx").then((m) => ({ default: m.Team })));
 const Portal = lazy(() => import("./screens/Portal.jsx"));
@@ -87,7 +90,7 @@ export default function App() {
   if (r[0] === "portal") return <Suspense fallback={<Wait />}><Portal code={r[1]} /></Suspense>;
   if (session === undefined) return <main className="center"><p className="note">Loading…</p></main>;
   if (recovering && session) return <NewPassword onDone={() => setRecovering(false)} />;
-  if (!session) return <Auth />;
+  if (!session) return <Auth code={r[0] === "join" ? r[1] : ""} />;
   return <Signed session={session} r={r} />;
 }
 
@@ -110,14 +113,13 @@ function Signed({ session, r }) {
 
   // Pure white or pure black is this phone's own choice; until it is made, it follows the phone's own setting.
   // The school's accent colour, letters and corners stay; the 1,000 looks still shape printed papers and public pages.
-  const [mode, setModeState] = useState(() => localStorage.getItem("ns.mode") || "");
+  const [mode, setModeState] = useState(() => localStorage.getItem("ns.mode") || ""); // "" = same as the phone
   const sysDark = useSystemDark();
   const dark = mode ? mode === "dark" : sysDark;
-  const toggleMode = useCallback(() => {
-    const next = dark ? "light" : "dark";
+  const setMode = useCallback((next) => {
     try { localStorage.setItem("ns.mode", next); } catch { /* private mode: still works until reload */ }
     setModeState(next);
-  }, [dark]);
+  }, []);
   useEffect(() => { if (school) applyTheme(withMode(school.theme, dark ? "dark" : "light"), undefined, { pure: true }); }, [school?.theme, school?.id, dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ctx = useMemo(() => {
@@ -130,9 +132,9 @@ function Signed({ session, r }) {
       years: years.data || [], year: (years.data || []).find((y) => y.is_current) || (years.data || [])[0] || null,
       reloadSchool: mine.reload, reloadYears: years.reload,
       schools: mine.data, pick, addSchool: () => setAdding(true),
-      dark, toggleMode,
+      dark, mode, setMode,
     };
-  }, [school, active, me, years.data, mine.data, mine.reload, years.reload, pick, dark, toggleMode]);
+  }, [school, active, me, years.data, mine.data, mine.reload, years.reload, pick, dark, mode, setMode]);
 
   if (mine.data == null) {
     return <main className="center"><p className="note">{mine.error || "Loading…"}</p>{mine.error ? <button className="btn" onClick={mine.reload}>Try again</button> : null}
@@ -154,23 +156,24 @@ const NAV = [
   ["students", "Students", "M9 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM2.5 20v-1.5a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4V20M16 5a3.3 3.3 0 0 1 0 6.3M18.5 15a4 4 0 0 1 3 3.8V20"],
   ["classes", "Classes", "M4 4h16v16H4zM4 9h16M9.5 9v11M4 14.5h16"],
   ["fees", "Fees", "M2.5 6h19v12h-19zM12 9.3a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4zM6 9.5v5M18 9.5v5"],
+  ["gradebook", "Gradebook", "M5 3.5h14v17H5zM8.5 3.5v17M12 8.5h4M12 12.5h4"],
   ["documents", "Templates", "M5.5 3H14l4.5 4.5V21h-13zM14 3v4.5h4.5M9 12.5h6M9 16.5h6"],
   ["more", "More", "M4 6.5h16M4 12h16M4 17.5h16"],
 ];
 
 function Shell({ r }) {
-  const { school, w, can, year, dark, toggleMode } = useSchool();
+  const { school, w, can, year, dark, setMode, me } = useSchool();
   const out = useOutbox();
-  const top = r[0] || "";
-  const section = { student: "students", class: "classes" }[top] || (NAV.some((n) => n[0] === top) ? top : "more");
-  const nav = NAV.filter((n) => n[0] !== "fees" || can("admin", "bursar", "registrar")).map((n) => (n[0] === "classes" ? [n[0], w.Classes, n[2]] : n));
+  const top = r[0] === "join" ? "" : r[0] || ""; // the link with a staff code opens Home once signed in
+  const nav = NAV.filter((n) => (n[0] === "fees" ? can("admin", "bursar", "registrar") : n[0] === "gradebook" ? can("teacher") : true)).map((n) => (n[0] === "classes" ? [n[0], w.Classes, n[2]] : n));
+  const section = { student: "students", class: "classes" }[top] || (nav.some((n) => n[0] === top) ? top : "more");
 
   let screen;
   if (top === "") screen = <Home />;
   else if (top === "students") screen = <Students open={r[1]} />;
   else if (top === "student") screen = <StudentPage id={r[1]} tab={r[2]} />;
   else if (top === "classes") screen = <Classes />;
-  else if (top === "class") screen = <ClassPage id={r[1]} tab={r[2]} />;
+  else if (top === "class") screen = <ClassPage key={r[1]} id={r[1]} tab={r[2]} sub={r[3]} />;
   else if (top === "fees") screen = <Fees tab={r[1]} />;
   else if (top === "admissions") screen = <Admissions />;
   else if (top === "documents") screen = <Documents args={r.slice(1)} />;
@@ -182,6 +185,9 @@ function Shell({ r }) {
   else if (top === "notices") screen = <Notices />;
   else if (top === "discipline") screen = <Discipline />;
   else if (top === "team") screen = <Team />;
+  else if (top === "gradebook") screen = <Gradebook subject={r[1]} period={r[2]} />;
+  else if (top === "person") screen = <Person key={r[1]} id={r[1]} back="team" />;
+  else if (top === "settings" && r[1] === "me") screen = <Person id={me.id} back="settings" />;
   else if (top === "settings") screen = <Settings tab={r[1]} />;
   else screen = <More />;
 
@@ -193,11 +199,14 @@ function Shell({ r }) {
           {/* Home shows the name large just below, so its bar names the year instead. */}
           <span className="brand-n">{top === "" && year ? `School year ${year.name}` : school.name}</span>
         </a>
-        <button type="button" className="mode-btn" onClick={toggleMode} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
+        <button type="button" className="mode-btn" onClick={() => setMode(dark ? "light" : "dark")} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
             <path d={dark ? "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" : "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"} />
           </svg>
         </button>
+        <a className="mode-btn" href="#/settings" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z" /></svg>
+        </a>
       </header>
       {out.pending.length ? (
         <p className="sync-bar" role="status">
@@ -222,6 +231,7 @@ function More() {
   const groups = [
     ["Running the school", [
       can("admin", "registrar") && ["admissions", "Admissions", "Applications from new students"],
+      can("admin", "registrar", "teacher") && ["gradebook", "Gradebook", "Assignments, quizzes, tests and points for each class"],
       can("admin", "registrar", "teacher") && ["exams", "Exams", "Timetables, exam cards, seating, WAEC list"],
       can("admin", "registrar", "teacher") && ["discipline", "Discipline", "Conduct reports"],
       ["library", "Library", "Books and who has them"],
@@ -233,7 +243,7 @@ function More() {
       can("admin") && ["team", "Logins & roles", "Who can sign in and what they can do"],
     ]],
     ["Settings", [
-      can("admin") ? ["settings", "School settings", "Name, logo, look, school year, portal"] : ["settings/look", "About this school", "School details"],
+      ["settings", "Settings", can("admin") ? "Your profile, light or dark, password, school logo and details" : "Your profile, light or dark, password, sign out"],
     ]],
   ];
   return (
@@ -253,7 +263,7 @@ function More() {
       </ul>
       <div className="stack">
         <button className="btn" onClick={addSchool}>Set up or join another school</button>
-        <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Sign out ({me.email})</button>
+        <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Sign out ({loginName(me.email)})</button>
       </div>
     </section>
   );

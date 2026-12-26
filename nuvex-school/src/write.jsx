@@ -9,6 +9,10 @@ import { flushSync } from "react-dom";
 import { DOC_TYPES, DocPage, PrintJob } from "./docs.jsx";
 import { averages, gpa, letter, parseScore } from "./grades.js";
 import { isCard, sizeOf } from "./gallery.jsx";
+import { from, run } from "./db.js";
+import { draftKey, readDraft } from "./drafts.js";
+import { useSchool } from "./ui.jsx";
+import { LogoCtx } from "./paper-art.jsx";
 import { DAYS, longDate, shrinkImage, today, words } from "./util.js";
 
 const LINE = "____________________", SHORT = "__________";
@@ -261,16 +265,64 @@ function spotsPage(type, v, set, school, page, actions) {
   return p;
 }
 
-/** What was typed on one kind of paper: [values, setValues, clear]. Kept until this browser tab closes, so stepping
- *  away or reloading doesn't lose the typing. Signing out wipes it (forgetAll in db.js). */
+// ── Saving what was typed ──
+// Every change is kept on this phone at once, and a moment later in the person's own row of public.paper_drafts, so they can
+// carry on where they stopped: later, after signing out, or on another phone. Only that person can read it. Signing out
+// wipes the phone's copy (forgetAll in db.js).
+/** What was typed on one kind of paper: [values, setValues, clear, saved]. saved = "" (nothing typed) | "saving" | "saved" | "phone" (no signal: kept on this phone). */
 export function useWriting(type, school, yearName) {
-  const key = `ns.write.${school.id}.${type}`;
-  const [v, setV] = useState(() => { const fresh = startFor(type, school, yearName); try { return { ...fresh, ...JSON.parse(sessionStorage.getItem(key)) }; } catch { return fresh; } });
-  const touched = useRef(false);
-  useEffect(() => { if (touched.current) try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* full or private mode: still works until the page closes */ } }, [key, v]);
-  const set = (next) => { touched.current = true; setV(next); };
-  const clear = () => { touched.current = false; try { sessionStorage.removeItem(key); } catch { /* ignore */ } setV(startFor(type, school, yearName)); };
-  return [v, set, clear];
+  const { me } = useSchool();
+  const key = draftKey(school, type);
+  const [first] = useState(() => readDraft(key));
+  const [v, setV] = useState(() => ({ ...startFor(type, school, yearName), ...first?.v }));
+  const [saved, setSaved] = useState(first ? (first.sent ? "saved" : "phone") : "");
+  const now = useRef(first); // the latest { v, at, sent }, or null while nothing is typed
+  const timer = useRef(0), live = useRef(true);
+  const mine = (q) => q.eq("school_id", school.id).eq("user_id", me.id).eq("type", type);
+  const keep = () => { try { localStorage.setItem(key, JSON.stringify(now.current)); return true; } catch { return false; } };
+  const send = async () => {
+    clearTimeout(timer.current); timer.current = 0;
+    const d = now.current;
+    if (!d || d.sent) return;
+    try {
+      await run(from("paper_drafts").upsert({ school_id: school.id, user_id: me.id, type, data: { v: d.v, at: d.at } }, { onConflict: "school_id,user_id,type" }));
+      if (now.current !== d) return; // typed more meanwhile: the next save has it
+      now.current = { ...d, sent: true }; keep();
+      if (live.current) setSaved("saved");
+    } catch { if (live.current && now.current === d) setSaved("phone"); }
+  };
+  const sendRef = useRef(send); sendRef.current = send;
+  const set = (next) => setV((o) => {
+    const n = typeof next === "function" ? next(o) : next;
+    now.current = { v: n, at: Date.now() };
+    return n;
+  });
+  useEffect(() => { // runs after each change is drawn
+    if (!now.current || now.current.v !== v || now.current.sent) return;
+    keep(); setSaved("saving");
+    clearTimeout(timer.current); timer.current = setTimeout(() => sendRef.current(), 1200);
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    live.current = true;
+    // A newer copy from another phone wins, unless something was typed here since this page opened.
+    const before = now.current;
+    run(mine(from("paper_drafts").select("data"))).then((rows) => {
+      const d = rows[0]?.data;
+      if (!live.current || now.current !== before) return;
+      if (d?.v && (!before || d.at > before.at)) { now.current = { ...d, sent: true }; keep(); setV({ ...startFor(type, school, yearName), ...d.v }); setSaved("saved"); } else if (before && !before.sent) sendRef.current();
+    }).catch(() => { /* no signal: the phone's copy is used */ });
+    const leave = () => { if (document.visibilityState !== "visible") sendRef.current(); };
+    const back = () => sendRef.current();
+    document.addEventListener("visibilitychange", leave); window.addEventListener("online", back);
+    return () => { live.current = false; document.removeEventListener("visibilitychange", leave); window.removeEventListener("online", back); sendRef.current(); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const clear = () => {
+    clearTimeout(timer.current); now.current = null; setSaved("");
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
+    run(mine(from("paper_drafts").delete())).catch(() => {});
+    setV(startFor(type, school, yearName));
+  };
+  return [v, set, clear, saved];
 }
 
 // How big a paper is drawn while typing, so its small print can be read and tapped on a phone.
@@ -281,7 +333,7 @@ const hold = (e) => e.preventDefault(); // tapping a button in the bar must not 
  * The paper itself, ready to type on. The whole page shows first; tapping it comes in close and puts the cursor in the
  * nearest spot. The bar on top says which spot this is and moves to the next one. `page` = the chosen { design, color }.
  */
-export function WritePaper({ type, school, page: look, v, set, clear, children }) {
+export function WritePaper({ type, school, page: look, v, set, clear, saved, onLogo, more, children }) {
   const page = { ...pageFrom(type, v, school), ...look };
   const [w, h] = sizeOf(type, look.design);
   const outer = useRef(null), paper = useRef(null), aim = useRef(null);
@@ -322,7 +374,7 @@ export function WritePaper({ type, school, page: look, v, set, clear, children }
     if (!near && fit < big * 0.85) { aim.current = { el }; setNear(true); } else if (near) el.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
   function tapped(e) {
-    if (e.target.closest("[data-spot], button, a")) return;
+    if (e.target.closest("[data-spot], button, a, label")) return;
     let best = null, dist = near ? 28 : 60;
     for (const el of spots()) {
       const b = el.getBoundingClientRect();
@@ -367,14 +419,15 @@ export function WritePaper({ type, school, page: look, v, set, clear, children }
             <button type="button" aria-label="Go to the next spot" onMouseDown={hold} onClick={() => step(1)}>›</button>
           </>
         ) : null}
-        <span className="wbar-t" role="status">{undo ? "Removed." : on ? on.label : "Tap the paper and type"}</span>
+        <span className="wbar-t" role="status">{undo ? "Removed." : on ? on.label : saved ? "Tap anywhere to carry on" : "Tap the paper and type"}</span>
+        {saved && !undo ? <span className="wbar-s">{{ saving: "Saving…", saved: "Saved ✓", phone: "Saved on this phone" }[saved]}</span> : null}
         {undo ? <button type="button" onClick={() => { set(undo); setUndo(null); }}>Undo</button> : on?.row ? <button type="button" onMouseDown={hold} onClick={remove}>{on.row === "photo" ? "Remove photo" : /^years\.\d+$/.test(on.row) ? "Remove year" : "Remove"}</button> : null}
         {near ? <button type="button" aria-label="Whole page" onClick={away}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3" /></svg></button> : null}
       </div>
       <div className={"wdesk" + (isCard(type) ? " is-card" : "")}>
         <div ref={outer} className="wdesk-in" onClick={tapped} onFocus={focused}>
           <div className="wsize" style={{ width: w * scale, height: tall * scale }}>
-            <div ref={paper} className="wpaper" style={{ width: w, transform: `scale(${scale})` }}><DocPage school={school} page={{ ...spotsPage(type, v, set, school, page, actions), ...look }} /></div>
+            <div ref={paper} className="wpaper" style={{ width: w, transform: `scale(${scale})` }}><LogoCtx.Provider value={onLogo}><DocPage school={school} page={{ ...spotsPage(type, v, set, school, page, actions), ...look }} /></LogoCtx.Provider></div>
           </div>
         </div>
       </div>
@@ -382,10 +435,11 @@ export function WritePaper({ type, school, page: look, v, set, clear, children }
         <button type="button" className="btn pri" onClick={() => setJob({ id: Date.now(), page })}>Print or save as PDF</button>
         {sure ? <><button type="button" className="btn bad" onClick={() => { clear(); setSure(false); away(); }}>Yes, wipe the paper clean</button><button type="button" className="btn" onClick={() => setSure(false)}>Keep it</button></>
           : <button type="button" className="btn" onClick={() => setSure(true)}>Start again</button>}
+        {more}
       </div>
       {children}
-      <p className="note gap-top">Anything you leave empty prints as a blank to fill in with a pen. What you type stays on this phone until you close the app; it is not saved to the school's records.
-        {type === "receipt" ? <> So this receipt gets no number and is not counted in Fees: to record a payment, use <a href="#/fees/payments">Fees › Payments</a>.</> : official ? " For a paper with a check code that can be confirmed online, use “From school records”." : ""}</p>
+      <p className="note gap-top">Anything you leave empty prints as a blank to fill in with a pen. What you type saves by itself, so you can leave and carry on later. Only you see it, and it does not change the school's records.
+        {type === "receipt" ? <> So this receipt gets no number and is not counted in Fees: to record a payment, use <a href="#/fees/payments">Fees › Payments</a>.</> : official ? " For a paper with a check code that can be confirmed online, use “Fill in from school records”." : ""}</p>
       {job ? <PrintJob key={job.id} school={school} pages={[job.page]} /> : null}
     </>
   );

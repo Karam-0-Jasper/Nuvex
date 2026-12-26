@@ -1,8 +1,9 @@
 // How marks turn into averages. Two schemes, chosen by the kind of school.
 //
 // High school (Liberian report card): six marking periods and two semester exams.
-//   Semester average = the 3 periods + the exam, divided by 4, only once all four are in.
-//   Year average = the two semester averages, divided by 2.
+//   Semester average = shown by itself as soon as the 3 periods are in (their average), and worked out again as the
+//   3 periods + the exam, divided by 4, once the exam is in. Until then it is "open": screens and papers mark it with *.
+//   Year average = the two semester averages, divided by 2 (open while either semester is).
 // University: coursework 30%, midterm 30%, final exam 40%, only once all three are in. Letter grade + 4-point GPA.
 
 export const HIGH_COLS = [
@@ -34,9 +35,18 @@ export function averages(arr = [], kind = "high") {
     const year = done ? Math.round(a(0) * 0.3 + a(1) * 0.3 + a(2) * 0.4) : null;
     return { year, letter: letter(year) };
   }
-  const s1 = mean([a(0), a(1), a(2), a(3)]);
-  const s2 = mean([a(4), a(5), a(6), a(7)]);
-  return { s1, s2, year: mean([s1, s2]) };
+  const sem = (i) => { const all = [a(i), a(i + 1), a(i + 2)]; return mean(a(i + 3) == null ? all : [...all, a(i + 3)]); };
+  const s1 = sem(0), s2 = sem(4), year = mean([s1, s2]);
+  const o1 = s1 != null && a(3) == null, o2 = s2 != null && a(7) == null;
+  return { s1, s2, year, open: { s1: o1, s2: o2, year: year != null && (o1 || o2) } };
+}
+/** Is this average still waiting for an exam? Then it is shown with a *. */
+export const isOpen = (col, arr, kind) => Boolean(col.avg && averages(arr, kind).open?.[col.avg]);
+export const OPEN_NOTE = "* The exam is not in yet: this is the average of the marking periods so far.";
+/** The average of one column over all the subjects that have a mark in it. values = that column, one per subject. */
+export function columnMean(values) {
+  const v = values.filter((x) => typeof x === "number");
+  return v.length ? Math.round(v.reduce((n, x) => n + x, 0) / v.length) : null;
 }
 export const cellValue = (col, arr, kind) => (col.slot ? arr?.[col.slot - 1] ?? null : averages(arr, kind)[col.avg]);
 

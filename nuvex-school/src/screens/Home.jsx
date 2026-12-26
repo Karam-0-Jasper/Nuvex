@@ -26,7 +26,7 @@ function cabinet({ s, w, role, can, cur, papers, kind }) {
     { id: "students", name: "Students", href: "#/students", figure: s && num(s.students), noun: many(s?.students, "student"),
       links: [link(true, "students", `By ${w.class}`), link(teaches, "discipline", "Discipline")] },
     { id: "classes", name: w.Classes, href: "#/classes", figure: s && num(s.classes), noun: `${many(s?.classes, w.class, w.classes)} this year`,
-      links: [link(true, "classes", kind === "university" ? "Courses & grades" : "Subjects & grades"), link(teaches, "exams", "Exams"), link(can("admin", "registrar", "bursar", "teacher"), "documents/report_card", w.report + "s")] },
+      links: [link(teaches, "gradebook", "Gradebook"), link(true, "classes", kind === "university" ? "Courses & grades" : "Subjects & grades"), link(teaches, "exams", "Exams"), link(can("admin", "registrar", "bursar", "teacher"), "documents/report_card", w.report + "s")] },
     can("admin", "bursar", "registrar") && { id: "money", name: "Money", href: "#/fees",
       figure: s && s.paid_month != null ? money(s.paid_month, cur).replace(/\.00$/, "") : undefined, noun: pay ? "received this month" : "Fees and payments",
       links: [link(true, "fees/balances", "Who owes"), link(true, "fees/payments", "Payments"), link(true, "fees/items", "Fee list"), link(pay, "staff/payroll", "Payroll")] },
@@ -161,7 +161,7 @@ function StartHere({ s }) {
     ["#/classes", `Add your ${w.classes}`, `Pick a ready-made set and every ${w.class} comes with its ${w.subjects}`, s.classes > 0],
     ["#/students", "Add your students", "Paste a whole list of names at once; each gets a student number", s.students > 0],
     can("admin") && ["#/team", "Let your staff in", "Give each person a code to sign in with their own role", s.team > 1],
-    can("admin") && ["#/settings", "Put in the school's logo and details", "They print at the top of every paper", Boolean(school.logo)],
+    can("admin") && ["#/settings/profile", "Put in the school's logo and details", "They print at the top of every paper", Boolean(school.logo)],
   ].filter(Boolean);
   return (
     <section className="start" aria-label="Start here">
